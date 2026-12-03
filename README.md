@@ -17,7 +17,44 @@ npm link
 autopilot help
 ```
 
-`npm link` устанавливает локальную команду `autopilot` через текущий npm prefix, без публикации пакета. Для готового локального пакета вместо ссылки выполните `npm pack` в папке трекера, затем `npm install --global --prefix "$HOME/.local" ./autopilot-tracker-0.1.0.tgz`. Добавьте `$HOME/.local/bin` в `PATH`, если его там нет. Архив включает готовую браузерную доску и не содержит базы, сессий или рабочих копий. Если глобальная установка не подходит, запускайте `npm run autopilot -- …` из папки трекера и передавайте `--repo /путь/к/проекту` для `init` и `run`.
+`npm link` устанавливает локальную команду `autopilot` через текущий npm prefix, без публикации пакета. Для готового локального пакета вместо ссылки выполните `npm pack` в папке трекера, затем `npm install --global --prefix "$HOME/.local" ./autopilot-tracker-0.1.1.tgz`. Добавьте `$HOME/.local/bin` в `PATH`, если его там нет. Архив включает готовую браузерную доску и не содержит базы, сессий или рабочих копий. Если глобальная установка не подходит, запускайте `npm run autopilot -- …` из папки трекера и передавайте `--repo /путь/к/проекту` для `init` и `run`.
+
+## Windows и macOS
+
+Bridge запускается **внутри Linux**, а доску можно открыть в браузере основной системы. На Windows попробуйте WSL2, на macOS — Linux-VM. Нативного запуска Bridge нет. Полный сценарий в WSL2 и в VM на macOS пока не проверен.
+
+### Windows через WSL2
+
+Если Ubuntu ещё не установлена в WSL, выполните в PowerShell от администратора `wsl --install -d Ubuntu`. Перезагрузите Windows, если установщик попросит. Затем проверьте, что у Ubuntu версия `2`, и откройте её. [Установка и настройка WSL](https://learn.microsoft.com/windows/wsl/install)
+
+```powershell
+wsl -l -v
+wsl -d Ubuntu
+```
+
+Дальше выполняйте команды в терминале Ubuntu. Храните проект, Bridge и его данные в файловой системе Linux, например под `~/projects`, а не в `/mnt/c`. Пройдите шаги [подготовки Linux](#подготовка-linux-в-wsl2-или-vm) и запустите задачу. На Windows откройте `http://127.0.0.1:4583/` или адрес, который напечатал Bridge. Используйте `127.0.0.1`, а не `localhost`. [Файлы в WSL](https://learn.microsoft.com/windows/wsl/filesystems), [Доступ с Windows к серверу в WSL](https://learn.microsoft.com/windows/wsl/networking#accessing-linux-networking-apps-from-windows-localhost)
+
+### macOS через Linux-VM
+
+Создайте Linux-VM, например Ubuntu в UTM, или используйте уже доступную по SSH Linux-машину. Node.js, Codex, Bridge и рабочая копия проекта должны находиться в Linux. На Ubuntu Server можно включить OpenSSH при установке или позже установить пакет `openssh-server`. [Пример установки Ubuntu в UTM](https://docs.getutm.app/guides/ubuntu/)
+
+В Linux пройдите шаги [подготовки](#подготовка-linux-в-wsl2-или-vm), запустите задачу и откройте доску командой `autopilot open`. Затем в терминале macOS выполните команду ниже, заменив `user@linux-vm` своим логином и адресом Linux-машины. Оставьте SSH открытым и зайдите на `http://127.0.0.1:4583/` в браузере Mac. Если меняете порт, используйте один и тот же номер у Bridge и с обеих сторон туннеля. Публиковать порт Bridge в сети не нужно. [Локальный проброс порта через OpenSSH](https://man.openbsd.org/ssh#L)
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:4583:127.0.0.1:4583 user@linux-vm
+```
+
+### Подготовка Linux в WSL2 или VM
+
+Для Ubuntu установите системные зависимости и проверьте, что изоляция запускается под обычным пользователем.
+
+```bash
+sudo apt update
+sudo apt install git util-linux bubblewrap
+bwrap --unshare-net --unshare-pid --ro-bind / / --dev /dev --proc /proc -- /bin/true
+```
+
+Если `bwrap` возвращает ошибку, среда ещё не готова для запуска Bridge. Отдельно установите [Node.js](https://nodejs.org/en/download) версии 22.18 или новее и [Codex CLI](https://developers.openai.com/codex/cli/) **внутри Linux**. Войдите командой `codex login`. Если браузер из Linux не открывается, используйте `codex login --device-auth`, если этот способ доступен для вашего аккаунта. Затем клонируйте Bridge и целевой проект в Linux, выполните шаг [установки Bridge](#установить-один-раз) и [запустите задачу](#запустить-задачу-в-своём-проекте). Для первой проверки выполните `autopilot init --probe` из папки целевого проекта. Этот запрос проверяет доступность Codex, а не заменяет проверку изоляции `bwrap`. [Вход в Codex без браузера в терминале](https://developers.openai.com/codex/auth/)
 
 ## Запустить задачу в своём проекте
 

@@ -5,24 +5,20 @@ import { rolePrompt, validRoleResult } from './agents.ts'
 import { profiles, stamp } from './domain.ts'
 import type { Attempt, Brief, Command, Decision, Handoff, Outcome, PlanResult, Role, Run, Task, Verdict } from './domain.ts'
 import type { Guardian } from './guardian.ts'
+import { checkRoles, commandIs, FINAL, finalReworkTask, findProof, generation, gitCheck, pending, proofFor } from './run-proofs.ts'
+import type { RoleProof } from './run-proofs.ts'
 import { publicError } from './safety.ts'
 import type { Store } from './storage.ts'
 import { capture, ensureWorktree, finalize, materialize, verifyMaterialized } from './workspace.ts'
 
-const FINAL = '@final'
-const checkRoles = ['qa', 'reviewer'] as const
-const pending = (a: Attempt) => a.status === 'intent' || a.status === 'running'
 const clean = (s: string) => s.trim()
 const values = (xs: string[]) => [...new Set(xs.map(clean).filter(Boolean))]
 const taskOf = (run: Run, id: string) => run.tasks.find(t => t.id === id)
-const generation = (run: Run, id: string) => id === FINAL ? run.finalGeneration : taskOf(run, id)?.generation ?? 0
 const cwdOf = (run: Run, a: Attempt) => a.role === 'implementer'
   ? run.worktree : join(run.dir, 'attempts', a.id, 'checkout')
 const key = (prefix: string, ...parts: (string | number)[]) =>
   prefix + '-' + createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24)
 const blockedByDecision = (run: Run, taskId: string) => run.decisions.some(d => d.status === 'pending' && d.taskIds.includes(taskId))
-const commandIs = (a: Command, b: Command) => a.label === b.label && JSON.stringify(a.argv) === JSON.stringify(b.argv)
-const gitCheck: Command = { label: 'Git diff --check', argv: ['git', 'diff', '--check'] }
 
 function descendants(run: Run, id: string) {
   const found = new Set([id])
@@ -123,32 +119,6 @@ function normalize(run: Run, a: Attempt, out: Outcome): Outcome {
   return out
 }
 
-type RoleProof = { verdict: Verdict['verdict']; summary: string; findings: string[]; attempt: Attempt }
-
-function proofFor(run: Run, attempt: Attempt): RoleProof | undefined {
-  if (!checkRoles.some(r => r === attempt.role) || pending(attempt) || !attempt.outcome) return
-  const out = attempt.outcome
-  if (!out.ok) return
-  if (attempt.role === 'qa' && (attempt.checkRevision ?? 0) !== (run.checkRevision ?? 0)) return
-  if (attempt.role === 'qa') {
-    const commands = (out.checks ?? []).filter(r => [gitCheck, ...run.checks].some(c => commandIs(c, r)))
-    const infra = commands.find(c => c.status === 'error' || c.status === 'timeout')
-    if (infra) return { verdict: 'blocked', summary: 'Команда проверки не завершилась: ' + infra.label, findings: [], attempt }
-    const failed = commands.filter(c => c.status === 'fail' && typeof c.exitCode === 'number' && c.artifact)
-    if (failed.length) return { verdict: 'fail', summary: 'Не прошли проверки: ' + failed.map(c => c.label).join(', '),
-      findings: failed.map(c => c.label + ' завершилась с кодом ' + c.exitCode), attempt }
-  }
-  if (!validRoleResult(attempt.role, out.value)) return
-  const v = out.value as Verdict
-  return { verdict: v.verdict, summary: v.summary, findings: v.findings, attempt }
-}
-
-function findProof(run: Run, id: string, tree: string, role: Role, ignore: Set<string>) {
-  const candidates = run.attempts.filter(a => a.taskId === id && a.role === role && a.tree === tree && a.generation === generation(run, id))
-  return candidates.map(a => proofFor(run, a)).findLast(p => p?.verdict === 'pass') ??
-    candidates.filter(a => !ignore.has(a.id)).map(a => proofFor(run, a)).findLast(Boolean)
-}
-
 function setTaskBlocked(t: Task, reason: string) {
   t.status = 'blocked'
   t.reason = reason
@@ -156,7 +126,7 @@ function setTaskBlocked(t: Task, reason: string) {
 
 function recordFinalRework(run: Run, remark: string) {
   // Финальный дефект исправляется в последней задаче без повторного запуска уже подтверждённых задач.
-  const sink = [...run.tasks].reverse().find(t => run.tasks.every(other => !other.dependsOn.includes(t.id)))
+  const sink = finalReworkTask(run)
   if (!sink) throw new Error('В графе нет завершающей задачи')
   run.finalGeneration++
   run.finalTree = undefined

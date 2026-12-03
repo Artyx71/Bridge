@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
+import type { TestContext } from 'node:test'
+import type { RunOptions } from '../src/service.ts'
 import { chromium } from 'playwright'
 import { leaseCommand } from '../src/guardian.ts'
 import { git } from '../src/workspace.ts'
@@ -21,8 +23,8 @@ async function unusedPort(): Promise<number> {
   return address.port
 }
 
-test('Доска через реальный HTTP сохраняет действия, видит остановку и восстанавливает подключение', { timeout: 50000 }, async t => {
-  const f = projectFixture({ goal: 'браузерная проверка', gates: ['Подтвердить фрагмент'], finalApproval: 'Финальный просмотр' })
+async function openFixtureServer(t: TestContext, options: RunOptions) {
+  const f = projectFixture(options)
   const port = await unusedPort()
   const origin = `http://127.0.0.1:${port}`
   const clients: ReturnType<typeof spawn>[] = []
@@ -40,26 +42,81 @@ test('Доска через реальный HTTP сохраняет дейст�
     }
     assert.fail('Рантайм не открыл loopback')
   }
-  t.after(() => {
-    for (const c of clients) if (c.exitCode === null && c.signalCode === null) c.kill('SIGTERM')
+  t.after(async () => {
+    await Promise.all(clients.map(c => new Promise<void>(resolve => {
+      if (c.exitCode !== null || c.signalCode !== null) return resolve()
+      c.once('exit', () => resolve())
+      c.kill('SIGTERM')
+    })))
     f.remove()
   })
+  return { f, origin, start, health }
+}
+
+function launchBrowser() {
+  return chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined) })
+}
+
+test('Доска через реальный HTTP сохраняет действия, видит остановку и восстанавливает подключение', { timeout: 55000 }, async t => {
+  const { f, origin, start, health } = await openFixtureServer(t, {
+    goal: 'браузерная проверка', gates: ['Подтвердить фрагмент'], finalApproval: 'Финальный просмотр',
+  })
+
   const first = start()
   await health()
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined) })
+  const browser = await launchBrowser()
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     page.setDefaultTimeout(9000)
     const pageErrors: string[] = []
+    const mutations: string[] = []
+    page.on('request', request => { if (request.method() === 'POST') mutations.push(request.postDataJSON().action) })
     page.on('pageerror', e => pageErrors.push(String(e)))
     await page.goto(origin + '/?run=' + f.run.id)
     await page.getByText('Тестовый адаптер', { exact: true }).waitFor()
     await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await page.getByRole('button', { name: 'Пауза', exact: true }).waitFor()
+    assert.equal(await page.getByRole('button', { name: /^Продолжить/ }).count(), 0)
     await page.getByRole('button', { name: 'Пауза', exact: true }).click()
     await page.getByText('На паузе', { exact: true }).waitFor()
     assert.equal(f.store.get(f.run.id).paused, true)
     await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
     await page.getByRole('heading', { name: 'Подтвердить фрагмент', exact: true }).waitFor()
+    const focus = page.locator('.run-focus')
+    await focus.getByText('QA прошёл', { exact: true }).waitFor()
+    await focus.getByText('Ревью принято', { exact: true }).waitFor()
+    await focus.getByText('Нужен человек', { exact: true }).waitFor()
+    await focus.getByText('Закрыто задач 0 из 1', { exact: true }).waitFor()
+    const openDecision = focus.getByRole('button', { name: 'Открыть решение' })
+    const beforeOpen = mutations.length
+    const savedDecision = f.store.get(f.run.id).decisions[0]
+    await openDecision.click()
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'decision-' + savedDecision.id)
+    assert.equal(mutations.length, beforeOpen)
+    assert.equal(f.store.get(f.run.id).decisions[0].status, 'pending')
+    assert.equal(await page.getByRole('button', { name: /^Продолжить/ }).count(), 0)
+    assert.equal(await page.getByText(/Варианты — Одобрить|Рекомендация — Одобрить/).count(), 0)
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    const caseCard = page.locator('#decision-' + savedDecision.id)
+    const boardArea = page.getByRole('region', { name: 'Колонки доски задач' })
+    assert.ok((await caseCard.boundingBox())!.y < (await boardArea.boundingBox())!.y)
+    const image = caseCard.getByRole('link', { name: /Кадр · десктоп/ })
+    const popup = page.waitForEvent('popup')
+    await image.click()
+    const proofPage = await popup
+    await proofPage.waitForLoadState()
+    assert.match(proofPage.url(), /artifacts\/.+\/fixture-desktop-waterline\.png$/)
+    assert.equal((await proofPage.request.get(proofPage.url())).headers()['content-type'], 'image/png')
+    await proofPage.close()
+    await caseCard.getByRole('button', { name: 'Открыть отчёт · QA' }).click()
+    const qa = f.store.get(f.run.id).attempts.find(a => a.role === 'qa' && a.tree === savedDecision.tree)
+    assert.ok(qa)
+    const qaDetails = page.getByRole('dialog').locator('#attempt-' + qa.id)
+    await qaDetails.getByText('Критерии подтверждены контролируемым агентом', { exact: true }).waitFor()
+    assert.equal(await qaDetails.getAttribute('open'), '')
+    await page.getByRole('dialog').getByRole('button', { name: 'Закрыть карточку' }).click()
+    await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: 'Доска', exact: true }).click()
     const board = page.getByRole('region', { name: 'Колонки доски задач' })
     for (const column of ['План', 'Готово к старту', 'В работе', 'На проверке', 'Готово']) {
@@ -86,11 +143,14 @@ test('Доска через реальный HTTP сохраняет дейст�
       second = f.store.get(f.run.id).decisions.find(d => d.status === 'pending' && d.id !== before.id)
     }
     assert.ok(second && second.tree !== before.tree)
-    await page.getByText(second.tree.slice(0, 12), { exact: true }).waitFor()
+    await page.locator('#decision-' + second.id).getByRole('heading', { name: 'Подтвердить фрагмент' }).waitFor()
     const exit = new Promise(resolve => first.once('exit', resolve))
     first.kill('SIGTERM')
     await exit
     await page.getByText('Нет подключения', { exact: true }).waitFor()
+    await focus.getByRole('heading', { name: 'Нет связи с сервером' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Одобрить', exact: true }).isDisabled(), true)
+    assert.equal(await page.getByRole('button', { name: /^Продолжить/ }).count(), 0)
     start()
     await health()
     await page.getByText('Локальное подключение', { exact: true }).waitFor()
@@ -102,6 +162,10 @@ test('Доска через реальный HTTP сохраняет дейст�
     await page.getByRole('button', { name: 'Сводка', exact: true }).click()
     await page.getByRole('heading', { name: 'Итог в Git', exact: true }).waitFor()
     await page.getByText('Завершён', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('button', { name: /^Продолжить/ }).count(), 0)
+    await page.getByRole('button', { name: 'Доска', exact: true }).click()
+    await focus.getByRole('button', { name: 'Открыть итог Git' }).click()
+    await page.getByRole('heading', { name: 'Итог в Git' }).waitFor()
     const result = f.store.get(f.run.id)
     assert.equal(result.status, 'done')
     assert.ok(result.finalCommit)
@@ -111,5 +175,74 @@ test('Доска через реальный HTTP сохраняет дейст�
     await page.setViewportSize({ width: 390, height: 844 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     assert.deepEqual(pageErrors, [])
+  } finally { await browser.close() }
+})
+
+test('На узком экране техническая ошибка и отклонённый результат дают разные действия', { timeout: 35000 }, async t => {
+  const { f, origin, start, health } = await openFixtureServer(t, { goal: 'Сверка после остановки' })
+  const tree = 'a'.repeat(40)
+  const old = 'b'.repeat(40)
+  f.store.change(f.run.id, 'test.fixture', run => {
+    run.status = 'running'
+    run.workspaceTree = tree
+    run.tasks.push({ id: 'target', title: 'Проверить кадр', description: 'Проверить тестовый снимок', criteria: [],
+      dependsOn: [], gate: '', profile: 'standard', status: 'checking', generation: 1, tree })
+    run.attempts.push({ id: 'interrupted-review', role: 'reviewer', taskId: 'target', generation: 1,
+      tree, status: 'interrupted', startedAt: new Date().toISOString() })
+  })
+  start()
+  await health()
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    page.setDefaultTimeout(9000)
+    const mutations: string[] = []
+    page.on('request', request => { if (request.method() === 'POST') mutations.push(request.postDataJSON().action) })
+    await page.goto(origin + '/?run=' + f.run.id)
+    const focus = page.locator('.run-focus')
+    await focus.getByRole('button', { name: 'Продолжить проверку' }).waitFor()
+    f.store.change(f.run.id, 'test.fixture', run => {
+      run.status = 'blocked'
+      run.tasks[0].status = 'blocked'
+      run.attempts.push({ id: 'failed-qa', role: 'qa', taskId: 'target', generation: 1, tree, status: 'failed',
+        startedAt: new Date().toISOString(), outcome: { ok: false, kind: 'environment', reason: 'Не запустилась изоляция QA' } })
+    })
+    await focus.getByRole('heading', { name: 'Технический блокер' }).waitFor()
+    await focus.getByText('Не запустилась изоляция QA').waitFor()
+    assert.equal(await focus.getByRole('button', { name: 'Открыть задачу', exact: true }).count(), 1)
+    assert.equal(await page.getByRole('button', { name: /^Продолжить/ }).count(), 0)
+    f.store.change(f.run.id, 'test.fixture', run => {
+      run.paused = true
+      run.tasks[0].tree = undefined
+      run.tasks[0].before = tree
+      const base = { taskId: 'target', generation: 1, status: 'succeeded' as const, startedAt: new Date().toISOString() }
+      run.attempts.push(
+        { ...base, id: 'old-qa', role: 'qa', tree: old, outcome: { ok: true, value: {
+          verdict: 'pass', summary: 'QA старого дерева', findings: [], evidence: [],
+        } } },
+        { ...base, id: 'rejected-review', role: 'reviewer', tree, outcome: { ok: true, value: {
+          verdict: 'fail', summary: 'Нужна правка', findings: ['Прыжок камеры после resize'], evidence: [],
+        } } },
+      )
+    })
+    await focus.getByRole('heading', { name: 'Результат требует переделки' }).waitFor()
+    await focus.getByText('Прыжок камеры после resize').waitFor()
+    await focus.getByText('QA не подтверждён', { exact: true }).waitFor()
+    const board = page.getByRole('region', { name: 'Колонки доски задач' })
+    assert.ok((await focus.boundingBox())!.y < (await board.boundingBox())!.y)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await focus.getByRole('button', { name: 'Попросить переделать', exact: true }).click()
+    assert.deepEqual(mutations, [])
+    const drawer = page.getByRole('dialog')
+    await drawer.getByRole('heading', { name: 'Проверить кадр' }).waitFor()
+    assert.equal(await drawer.getByRole('textbox').evaluate(el => el === document.activeElement), true)
+    await drawer.getByRole('textbox').fill('Исправить прыжок после изменения размера')
+    await drawer.getByRole('button', { name: 'Попросить переделать', exact: true }).click()
+    await drawer.getByText('Исправить прыжок после изменения размера', { exact: false }).first().waitFor()
+    assert.deepEqual(mutations, ['rework'])
+    const state = f.store.get(f.run.id)
+    assert.equal(state.tasks[0].generation, 2)
+    assert.equal(state.paused, true)
+    assert.equal(state.notes.at(-1)?.kind, 'rework')
   } finally { await browser.close() }
 })

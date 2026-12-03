@@ -182,3 +182,37 @@ textarea { min-height: 74px; width: 100%; resize: vertical; padding: 8px 10px; b
 
 .decision-actions label { display: grid; gap: .35rem; min-width: 0; }
 .decision-actions select { max-width: 100%; padding: .45rem; font: inherit; }
+
+.run-focus {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 21px;
+  margin-top: 21px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.run-focus.focus-decision, .run-focus.focus-resume, .run-focus.focus-offline { border-left-color: var(--warning); }
+.run-focus.focus-result, .run-focus.focus-technical { border-left-color: var(--danger); }
+.run-focus h2 { margin: 4px 0 2px; font-size: 1.05rem; line-height: 1.25; }
+.run-focus p:not(.eyebrow) { margin-top: 5px; font-size: .83rem; line-height: 1.42; }
+.run-focus .focus-progress { margin-bottom: 5px; }
+.run-focus .hero-actions { justify-content: flex-start; min-width: 0; margin-top: 8px; }
+.focus-task, .evidence-links .link-button { font-family: inherit; text-align: left; }
+.focus-task { font-weight: 650; }
+.evidence-links { display: flex; flex-wrap: wrap; gap: 5px 13px; margin-top: 7px; font-size: .79rem; }
+.decision .decision-summary { margin-top: 6px; }
+.decision .decision-meta { display: block; }
+.decision details summary, .tab-info summary { width: fit-content; cursor: pointer; }
+.decision:focus, .final-result:focus { outline: 2px solid var(--accent); outline-offset: 3px; }
+.board, .column, .task-card, .tab-info { min-width: 0; }
+.tab-info { overflow-wrap: anywhere; }
+@media (max-width: 730px) {
+  .run-focus { grid-template-columns: minmax(0, 1fr); gap: 9px; margin-top: 15px; padding: 11px 12px; }
+  .focus-task { min-height: 30px; }
+  .run-focus .proof-badges { margin-bottom: 0; }
+  .run-focus .btn { max-width: 100%; }
+}

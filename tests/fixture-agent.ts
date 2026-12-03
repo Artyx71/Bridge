@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync, writeSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Attempt, Run } from '../src/domain.ts'
 
@@ -35,6 +35,13 @@ if (attempt.role === 'pm') {
   }
   value = verdict
 } else if (attempt.role === 'qa') {
+  if (scenario === 'браузерная проверка' && attempt.taskId === 'write') {
+    // Пустой тестовый пиксель нужен только для проверки маршрута артефакта.
+    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC3sAAAAASUVORK5CYII=', 'base64')
+    for (const viewport of ['desktop', 'portrait']) {
+      writeFileSync(join(dirname(input), 'artifacts', `fixture-${viewport}-waterline.png`), pixel)
+    }
+  }
   if (!readFileSync(join(process.cwd(), 'result.txt'), 'utf8').startsWith('сохранённый результат')) process.exit(10)
   log('item.completed', { item: { type: 'command_execution', command: 'cat result.txt', exit_code: 0, aggregated_output: 'сохранённый результат' } })
   value = verdict

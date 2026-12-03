@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Run, Task, Attempt, Decision } from '../src/domain.ts';
+import type { Run, Task, Attempt, Decision, Verdict } from '../src/domain.ts';
+import { checkResults, currentAttempt, decisionDetails, mediaEvidence, roleNames, summarizeRun, taskSnapshot } from './run-summary.ts';
+import { FINAL } from '../src/run-proofs.ts';
+import { validRoleResult } from '../src/agent-schema.ts';
 import './styles.css';
 
 type RunEvent = { id: number; at: string; type: string; detail: string };
@@ -32,14 +35,8 @@ function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={iconPaths[name]} /></svg>;
 }
 
-const roleNames: Record<Attempt['role'], string> = {
-  pm: 'PM', orchestrator: 'Оркестратор', lead: 'Техлид', implementer: 'Исполнитель', qa: 'QA', reviewer: 'Ревьюер',
-};
 const attemptNames: Record<Attempt['status'], string> = {
   intent: 'Запланирована', running: 'Активна', succeeded: 'Ответ получен', failed: 'Ошибка', interrupted: 'Прервана',
-};
-const runNames: Record<Run['status'], string> = {
-  queued: 'В очереди', running: 'В работе', waiting: 'Ожидает решения', blocked: 'Заблокирован', done: 'Завершён',
 };
 const stageNames = {
   planned: 'План', ready: 'Готово к старту', working: 'В работе', checking: 'На проверке', done: 'Готово',
@@ -80,12 +77,12 @@ function displayedStage(task: Task): Stage {
 }
 
 function taskBadges(task: Task, run: Run, runtimeActive: boolean) {
-  const waiting = run.decisions.some((d) => d.status === 'pending' && d.taskIds.includes(task.id));
-  const attempts = run.attempts.filter((a) => a.taskId === task.id);
+  const waiting = run.decisions.some((d) => d.taskIds.includes(task.id) && decisionDetails(run, d).current);
+  const attempts = run.attempts.filter((a) => a.taskId === task.id && currentAttempt(run, a));
   const latest = new Map<Attempt['role'], Attempt>();
   for (const attempt of attempts) latest.set(attempt.role, attempt);
   const interrupted = task.status !== 'done' && [...latest.values()].some((a) => a.status === 'interrupted');
-  const doubt = task.remark || run.notes.findLast((n) => n.taskId === task.id && n.kind === 'doubt')?.text;
+  const doubt = run.notes.findLast((n) => n.taskId === task.id && n.kind === 'doubt')?.text;
   return { waiting, interrupted, doubt, active: runtimeActive ? attempts.filter(isActive) : [] };
 }
 
@@ -109,7 +106,7 @@ function Board({ run, active, open }: { run: Run; active: boolean; open: (id: st
                 {labels.interrupted && <Badge tone="waiting">Прервано</Badge>}
                 {labels.doubt && <Badge tone="waiting">Есть сомнение</Badge>}
                 {task.status === 'blocked' && <Badge tone="error">Заблокировано</Badge>}
-                {(task.reason || labels.doubt) && <span className="task-reason">{task.reason || labels.doubt}</span>}
+                {labels.doubt && <span className="task-reason">{labels.doubt}</span>}
               </button>;
             })}
           </div>
@@ -119,35 +116,73 @@ function Board({ run, active, open }: { run: Run; active: boolean; open: (id: st
   </section>;
 }
 
+function CheckBadges({ checks, closed, waiting }: {
+  checks: ReturnType<typeof checkResults>; closed?: boolean; waiting?: boolean;
+}) {
+  const tones = { pass: 'good', fail: 'error', blocked: 'waiting' } as const;
+  const qa = { pass: 'QA прошёл', fail: 'QA не прошёл', blocked: 'QA заблокирован' };
+  const review = { pass: 'Ревью принято', fail: 'Ревью отклонило изменения', blocked: 'Ревью заблокировано' };
+  return <div className="badges proof-badges">
+    <Badge tone={checks.qa && tones[checks.qa.verdict]}>{checks.qa ? qa[checks.qa.verdict] : 'QA не подтверждён'}</Badge>
+    <Badge tone={checks.reviewer && tones[checks.reviewer.verdict]}>{checks.reviewer ? review[checks.reviewer.verdict] : 'Ревью не подтверждено'}</Badge>
+    {waiting && <Badge tone="waiting">Нужен человек</Badge>}
+    {closed && <Badge tone="good">Задача закрыта</Badge>}
+  </div>;
+}
+
+function EvidenceLinks({ attempts, run, open, visual = false }: {
+  attempts: Attempt[]; run: Run; open: (attempt: Attempt) => void; visual?: boolean;
+}) {
+  const media = mediaEvidence(attempts);
+  const preferred = ['Запись', 'десктоп', 'мобильный'].flatMap(label => {
+    const best = media.find(item => item.label.includes(label));
+    return best ? [best] : [];
+  });
+  const featured = [...new Set([...preferred, ...media])].slice(0, 3);
+  return <div className="evidence-links">
+    {featured.map(({ attempt, file, label }) => <a key={attempt.id + file} href={fileLink(run.id, attempt.id, file)}
+      title={file} target="_blank" rel="noreferrer">{label}</a>)}
+    {attempts.map(attempt => <button key={attempt.id} type="button" className="link-button"
+      onClick={() => open(attempt)}>Открыть отчёт · {roleNames[attempt.role]}</button>)}
+    {!attempts.length && <span className="subtle">Доказательство не найдено.</span>}
+    {visual && !featured.length && <span className="subtle">Кадры или запись не приложены.</span>}
+  </div>;
+}
+
 function Decisions({ decisions, run, pending, send, open }: {
-  decisions: Decision[]; run: Run; pending: boolean; send: SendAction; open: (id: string) => void;
+  decisions: Decision[]; run: Run; pending: boolean; send: SendAction; open: (attempt: Attempt) => void;
 }) {
   const [choices, setChoices] = useState<Record<string, string>>({});
   return <section className="section" aria-labelledby="decisions-title">
     <header className="section-head"><h2 id="decisions-title">Нужны решения</h2><span className="section-count">{decisions.length} ожидают</span></header>
-    {!decisions.length ? <p className="empty-line">Решения не требуются.</p> : <div className="decisions">{decisions.map((d) => <article className="decision" key={d.id}>
-      <h3>{d.title}</h3>
-      <p>{d.reason}</p>
-      {!!d.options.length && <p>Варианты — {d.options.join(' · ')}</p>}
-      {d.recommendation && <p>Рекомендация — {d.recommendation}</p>}
-      {!!d.evidence.length && <p>Доказательства — {d.evidence.join(' · ')}</p>}
-      <div className="decision-meta">
-        {d.tree && <span>Снимок <code title={d.tree}>{shortSha(d.tree)}</code></span>}
-        {d.taskIds.map((id) => run.tasks.some((t) => t.id === id)
-          ? <button className="link-button" key={id} type="button" onClick={() => open(id)}>{id}</button>
-          : <code key={id}>{id}</code>)}
-      </div>
-      <div className="decision-actions">
-        {d.options.length > 1 && <label>Вариант для «{d.title}»
-          <select value={choices[d.id] ?? d.recommendation} onChange={(event) => {
-            const choice = event.target.value;
-            setChoices((current) => ({ ...current, [d.id]: choice }));
-          }}>{d.options.map((option) => <option key={option}>{option}</option>)}</select>
-        </label>}
-        <button className="btn primary" type="button" disabled={pending}
-          onClick={() => void send({ action: 'approve', decisionId: d.id, choice: choices[d.id] ?? d.recommendation })}>Одобрить</button>
-      </div>
-    </article>)}</div>}
+    {!decisions.length ? <p className="empty-line">Решения не требуются.</p> : <div className="decisions">{decisions.map(d => {
+      const details = decisionDetails(run, d);
+      const checks = checkResults(run, d.taskIds[0], d.tree);
+      return <article className="decision" id={'decision-' + d.id} tabIndex={-1} key={d.id}>
+        <h3>{d.title}</h3>
+        {details.isGate ? <CheckBadges checks={checks} waiting /> : <p>{d.reason}</p>}
+        <EvidenceLinks attempts={details.attempts} run={run} open={open} visual={details.visual} />
+        {details.isGate ? <>
+          {checks.qa?.summary && <p className="decision-summary">{checks.qa.summary}</p>}
+          {checks.reviewer?.summary && checks.reviewer.summary !== checks.qa?.summary &&
+            <details><summary>Вывод ревью</summary><p>{checks.reviewer.summary}</p></details>}
+        </> : d.evidence[0] && <p className="decision-summary">{d.evidence[0]}</p>}
+        {d.options.length > 1 && <p>Рекомендация — {d.recommendation}</p>}
+        <div className="decision-actions">
+          {d.options.length > 1 && <label>Вариант для «{d.title}»
+            <select disabled={pending} value={choices[d.id] ?? d.recommendation} onChange={(event) => {
+              const choice = event.target.value;
+              setChoices((current) => ({ ...current, [d.id]: choice }));
+            }}>{d.options.map((option) => <option key={option}>{option}</option>)}</select>
+          </label>}
+          <button className="btn primary" type="button" disabled={pending}
+            onClick={() => void send({ action: 'approve', decisionId: d.id, choice: choices[d.id] ?? d.recommendation })}>Одобрить</button>
+        </div>
+        <details className="decision-meta"><summary>Задача и снимок</summary>
+          <p>{details.task?.title ?? 'Итог в Git'} · <code>{d.tree}</code></p>
+        </details>
+      </article>;
+    })}</div>}
   </section>;
 }
 
@@ -209,14 +244,19 @@ function Diff({ runId, tree }: { runId: string; tree: string | undefined }) {
   </details>;
 }
 
-function AttemptDetails({ attempt, run }: { attempt: Attempt; run: Run }) {
+function AttemptDetails({ attempt, run, expanded = false }: { attempt: Attempt; run: Run; expanded?: boolean }) {
   const outcome = attempt.outcome;
   const checks = outcome?.checks ?? [];
   const checkedFiles = new Set(checks.map((check) => check.artifact).filter(Boolean));
   const artifacts = (outcome?.artifacts ?? []).filter((file) => !checkedFiles.has(file));
-  return <details>
-    <summary>{roleNames[attempt.role]} · {attemptNames[attempt.status]} <time className="attempt-meta" dateTime={attempt.startedAt}>{clock(attempt.startedAt)}</time></summary>
+  const verdict = (attempt.role === 'qa' || attempt.role === 'reviewer') && outcome?.ok && validRoleResult(attempt.role, outcome.value)
+    ? outcome.value as Verdict : undefined;
+  const [opened, setOpened] = useState(expanded);
+  return <details id={'attempt-' + attempt.id} open={opened} onToggle={e => setOpened(e.currentTarget.open)}>
+    <summary>{roleNames[attempt.role]} · {attemptNames[attempt.status]}{!currentAttempt(run, attempt) && ' · История'} <time className="attempt-meta" dateTime={attempt.startedAt}>{clock(attempt.startedAt)}</time></summary>
     <div className="details-body">
+      {verdict?.summary && <p>{verdict.summary}</p>}
+      {!!verdict?.findings?.length && <ul>{verdict.findings.map((item, i) => <li key={i}>{item}</li>)}</ul>}
       <dl className="detail-metadata">
         <dt>Попытка</dt><dd><code>{attempt.id}</code></dd>
         <dt>Модель</dt><dd>{attempt.model || 'Настройка Codex по умолчанию'}</dd>
@@ -236,7 +276,7 @@ function AttemptDetails({ attempt, run }: { attempt: Attempt; run: Run }) {
   </details>;
 }
 
-function ActionForm({ taskId, pending, send }: { taskId?: string; pending: boolean; send: SendAction }) {
+function ActionForm({ taskId, pending, send, rework = false }: { taskId?: string; pending: boolean; send: SendAction; rework?: boolean }) {
   const [text, setText] = useState('');
   async function submit(action: 'clarify' | 'rework') {
     const submitted = text;
@@ -244,27 +284,33 @@ function ActionForm({ taskId, pending, send }: { taskId?: string; pending: boole
       setText((current) => current === submitted ? '' : current);
     }
   }
-  return <form onSubmit={(event) => { event.preventDefault(); void submit('clarify'); }}>
+  return <form onSubmit={(event) => { event.preventDefault(); void submit(rework ? 'rework' : 'clarify'); }}>
     <label className="form-label">Уточнение{taskId ? ' или причина переделки' : ' к цели'}<textarea value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} /></label>
     <div className="form-row">
-      <button className="btn" type="submit" disabled={pending || !text.trim()}>Добавить уточнение</button>
-      {taskId && <button className="btn" type="button" disabled={pending || !text.trim()} onClick={() => void submit('rework')}>Попросить переделать</button>}
+      <button className="btn" type={rework ? "button" : "submit"} onClick={rework ? () => void submit("clarify") : undefined} disabled={pending || !text.trim()}>Добавить уточнение</button>
+      {taskId && <button className={rework ? "btn primary" : "btn"} type={rework ? "submit" : "button"} disabled={pending || !text.trim()} onClick={rework ? undefined : () => void submit('rework')}>Попросить переделать</button>}
     </div>
   </form>;
 }
 
-function Drawer({ run, task, active, pending, error, close, send }: {
+function Drawer({ run, task, active, pending, error, close, send, initial }: {
   run: Run; active: boolean; task: Task; pending: boolean; error: string | null; close: () => void; send: SendAction;
+  initial: { attemptId?: string; rework?: boolean };
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const labels = taskBadges(task, run, active);
   const attempts = run.attempts.filter((a) => a.taskId === task.id).slice().reverse();
   const notes = run.notes.filter((n) => n.taskId === task.id);
+  const tree = taskSnapshot(run, task);
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
+    const target = initial.rework ? dialog?.querySelector('textarea')
+      : initial.attemptId ? document.getElementById('attempt-' + initial.attemptId)?.querySelector('summary') : undefined;
+    target?.scrollIntoView({ block: 'center' });
+    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
     return () => { if (dialog?.open) dialog.close(); };
-  }, []);
+  }, [initial]);
   return <dialog ref={ref} aria-labelledby="drawer-title" onCancel={(event) => { event.preventDefault(); close(); }} onClick={(event) => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left) close(); } }}>
     <header className="drawer-head">
       <div><span className="task-id">{task.id}</span><h2 id="drawer-title">{task.title}</h2></div>
@@ -274,10 +320,10 @@ function Drawer({ run, task, active, pending, error, close, send }: {
       <section>
         <div className="badges">
           <Badge tone={task.status === 'done' ? 'good' : ''}>{task.status === 'blocked' ? 'Заблокировано' : stageNames[task.status]}</Badge>
-          {labels.waiting && <Badge tone="waiting">Ждёт решения</Badge>}
           {labels.interrupted && <Badge tone="waiting">Прервано</Badge>}
           {labels.doubt && <Badge tone="waiting">Есть сомнение</Badge>}
         </div>
+        <CheckBadges checks={checkResults(run, task.id, tree)} closed={task.status === 'done'} waiting={labels.waiting} />
         {task.description && <p>{task.description}</p>}
         {task.reason && <Notice>{task.reason}</Notice>}
         {labels.doubt && labels.doubt !== task.reason && <p>{labels.doubt}</p>}
@@ -287,47 +333,65 @@ function Drawer({ run, task, active, pending, error, close, send }: {
           <dt>Профиль</dt><dd>{task.profile}</dd>
           {task.overrideModel && <><dt>Следующая попытка</dt><dd>{task.overrideModel}</dd></>}
           {labels.active.map((attempt) => <React.Fragment key={attempt.id}><dt>Активная роль</dt><dd>{roleNames[attempt.role]} · {attempt.model || 'Модель по умолчанию'}</dd></React.Fragment>)}
-          {task.tree && <><dt>Снимок</dt><dd><code>{task.tree}</code></dd></>}
+          {tree && <><dt>Снимок</dt><dd><code>{tree}</code></dd></>}
         </dl>
       </section>
       <section>{task.criteria.length ? <BulletList title="Критерии приёмки" items={task.criteria} /> : <p>Критерии ещё не записаны.</p>}</section>
-      <section><h3>История попыток и доказательства</h3>{attempts.length ? attempts.map((attempt) => <AttemptDetails key={attempt.id} attempt={attempt} run={run} />) : <p>Попыток пока нет.</p>}</section>
-      <section><h3>Изменения</h3><Diff key={task.tree ?? 'none'} runId={run.id} tree={task.tree} /></section>
+      <section><h3>История попыток и доказательства</h3>{attempts.length ? attempts.map((attempt) => <AttemptDetails key={attempt.id} attempt={attempt} run={run} expanded={initial.attemptId === attempt.id} />) : <p>Попыток пока нет.</p>}</section>
+      <section><h3>Изменения</h3><Diff key={tree ?? 'none'} runId={run.id} tree={tree} /></section>
       {!!notes.length && <section><h3>Заметки</h3><ul>{notes.map((n, i) => <li key={i}><time dateTime={n.at}>{clock(n.at)}</time> · {n.text}</li>)}</ul></section>}
-      <section><h3>Действия</h3>{error && <Notice error>{error}</Notice>}<ActionForm taskId={task.id} pending={pending} send={send} /></section>
+      <section><h3>Действия</h3>{error && <Notice error>{error}</Notice>}<ActionForm taskId={task.id} pending={pending} send={send} rework={initial.rework} /></section>
     </div>
   </dialog>;
 }
 
-function RunDashboard({ detail, runs, select, send, pending, error }: {
-  detail: RunDetail; runs: Run[]; select: (id: string) => void; send: SendAction; pending: boolean; error: string | null;
+function RunDashboard({ detail, online, runs, select, send, pending, error }: {
+  detail: RunDetail; online: boolean; runs: Run[]; select: (id: string) => void; send: SendAction; pending: boolean; error: string | null;
 }) {
   const { run, events, active } = detail;
   const [view, setView] = useState<'summary' | 'board'>('summary');
-  const [taskId, setTaskId] = useState<string | null>(null);
-  const task = run.tasks.find((t) => t.id === taskId);
-  const unsettled = run.attempts.filter(isActive);
-  const completing = active ? unsettled : [];
-  const recentChecks = new Map<string, Attempt>();
-  for (const a of run.attempts) {
-    if (a.role === 'qa' || a.role === 'reviewer') recentChecks.set(JSON.stringify([a.taskId, a.role, a.tree, a.generation]), a);
-  }
-  const reviewsInterrupted = [...recentChecks.values()].filter((a) => a.status === 'interrupted');
-  const decisions = run.decisions.filter((d) => d.status === 'pending');
+  const [drawer, setDrawer] = useState<{ id: string; attemptId?: string; rework?: boolean } | null>(null);
+  const [jump, setJump] = useState<{ id: string } | null>(null);
+  const task = run.tasks.find(t => t.id === drawer?.id);
+  const summary = summarizeRun(run, online, active);
+  const decisions = run.decisions.filter(d => decisionDetails(run, d).current);
+  const finalAttempts = run.attempts.filter(a => a.taskId === FINAL).slice().reverse();
   const sourceTitle = run.goal.trim().split('\n')[0]?.replace(/^#{1,6}\s+/, '') || 'Запуск';
   const title = sourceTitle.length > 104 ? sourceTitle.slice(0, 100).trimEnd() + '…' : sourceTitle;
-  const canResume = run.paused || (!active && run.status !== 'done') || run.status === 'blocked';
-  const canPause = !run.paused && run.status !== 'done';
-  const runReason = run.reason || (run.paused && completing.length ? 'Пауза включена. Активные попытки ещё завершаются.'
-    : !active && unsettled.length ? 'Сохранённые попытки ожидают сверки при продолжении.' : null);
-  const runLabel = run.paused ? 'На паузе' : !active && run.status === 'running' ? 'Рантайм остановлен' : runNames[run.status];
+  const locked = pending || !online;
+  const openTask = (id: string) => setDrawer({ id });
+  function go(id: string) {
+    setView('summary');
+    setJump({ id });
+  }
+  useEffect(() => {
+    if (!jump) return;
+    const target = document.getElementById(jump.id);
+    if (!target) return;
+    if (target instanceof HTMLDetailsElement) {
+      target.open = true;
+      target.querySelector('summary')?.focus({ preventScroll: true });
+    } else target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  }, [jump, view]);
+  function openAttempt(attempt: Attempt) {
+    if (attempt.taskId === FINAL) go('attempt-' + attempt.id);
+    else setDrawer({ id: attempt.taskId, attemptId: attempt.id });
+  }
+  function primary() {
+    const action = summary.action;
+    if (!action) return;
+    if (action.kind === 'decision') go('decision-' + action.id);
+    if (action.kind === 'task') setDrawer({ id: action.id, rework: action.rework, attemptId: action.attemptId });
+    if (action.kind === 'resume') void send({ action: 'resume' });
+    if (action.kind === 'git') go('final-result');
+  }
   return <>
     <header className="run-hero">
       <div>
         <p className="eyebrow">Текущий запуск</p>
         <h1 className="run-title" title={sourceTitle}>{title}</h1>
         <div className="run-metadata">
-          <Badge tone={run.status === 'done' ? 'good' : run.paused || !active ? 'waiting' : 'active'}>{runLabel}</Badge>
           <Badge tone={run.mode === 'fixture' ? 'waiting' : ''}>{run.mode === 'fixture' ? 'Тестовый адаптер' : 'Codex'}</Badge>
           <span className="meta" title={run.repo}><Icon name="folder" size={14} />{basename(run.repo)}</span>
           <span className="meta"><Icon name="branch" size={14} /><code>{run.branch}</code></span>
@@ -337,46 +401,61 @@ function RunDashboard({ detail, runs, select, send, pending, error }: {
           {runs.map((entry) => <option key={entry.id} value={entry.id}>{basename(entry.repo)} · {entry.goal.trim().split('\n')[0].slice(0, 90)}</option>)}
         </select></div>}
       </div>
-      <div className="hero-actions">
-        {canPause && active && <button className="btn" type="button" disabled={pending} onClick={() => void send({ action: 'pause' })}><Icon name="pause" />Пауза</button>}
-        {canResume && <button className="btn primary" type="button" disabled={pending} onClick={() => void send({ action: 'resume' })}><Icon name="play" />Продолжить</button>}
-      </div>
     </header>
-    {runReason && <Notice error={run.status === 'blocked'}>{runReason}</Notice>}
     {!task && error && <Notice error>{error}</Notice>}
-    <section className="metrics" aria-label="Подтверждённый прогресс">
-      <Metric value={`${run.tasks.filter((t) => t.status === 'done').length} / ${run.tasks.length}`} label="Подтверждённые задачи" />
-      <Metric value={completing.length} label="Активные попытки" />
-      <Metric value={reviewsInterrupted.length} label="Прерванные проверки" />
-      <Metric value={decisions.length} label="Ждут решения" />
+    <section className={'run-focus focus-' + summary.kind} aria-labelledby="focus-title">
+      <div className="focus-main">
+        <p className="eyebrow">Сейчас</p>
+        <h2 id="focus-title">{summary.title}</h2>
+        {summary.task && <button className="link-button focus-task" type="button" onClick={() => openTask(summary.task!.id)}>{summary.task.title}</button>}
+        <p className="focus-reason">{summary.reason.length > 230 && summary.action ? summary.reason.slice(0, 227).trimEnd() + '…' : summary.reason}</p>
+        {summary.blockedProof && <EvidenceLinks attempts={[summary.blockedProof.attempt]} run={run} open={openAttempt} />}
+      </div>
+      <div>
+        <p className="eyebrow">Что подтверждено</p>
+        <p className="focus-progress">Закрыто задач {run.tasks.filter(t => t.status === 'done').length} из {run.tasks.length}</p>
+        {(summary.task || summary.checks.qa || summary.checks.reviewer) &&
+          <CheckBadges checks={summary.checks} waiting={Boolean(summary.decision)} />}
+        {!!summary.activeAttempts.length && summary.kind === 'decision' &&
+          <p className="subtle">Параллельно идут другие попытки ({summary.activeAttempts.length}).</p>}
+      </div>
+      <div>
+        <p className="eyebrow">Дальше</p>
+        <p className="focus-next">{summary.next}</p>
+        {(summary.action || (active && !run.paused && online && run.status !== 'done')) && <div className="hero-actions">
+          {summary.action && <button className="btn primary" type="button" disabled={summary.action.kind === 'resume' && locked} onClick={primary}>{summary.action.label}</button>}
+          {active && !run.paused && online && run.status !== 'done' &&
+            <button className="btn" type="button" disabled={locked} onClick={() => void send({ action: 'pause' })}><Icon name="pause" />Пауза</button>}
+        </div>}
+      </div>
     </section>
-    {!!completing.length && <div className="live-attempts" aria-label="Активные роли">{completing.map((attempt) => <Badge key={attempt.id} tone="active">
-      {roleNames[attempt.role]}{attempt.model ? ` · ${attempt.model}` : ''}{attempt.taskId ? ` · ${attempt.taskId}` : ''}
-    </Badge>)}</div>}
     <section className="dashboard" aria-label="Ход запуска">
       <div className="tabbar">
         <nav className="tabs" aria-label="Вид запуска">
           <button type="button" className="tab" aria-pressed={view === 'summary'} onClick={() => setView('summary')}><Icon name="activity" />Сводка</button>
           <button type="button" className="tab" aria-pressed={view === 'board'} onClick={() => setView('board')}><Icon name="board" />Доска</button>
         </nav>
-        <span className="tab-info">ID {run.id}</span>
+        <details className="tab-info"><summary>Данные запуска</summary><code>{run.id}</code></details>
       </div>
-      <Decisions decisions={decisions} run={run} pending={pending} send={send} open={setTaskId} />
-      <Board run={run} active={active} open={setTaskId} />
+      <Decisions decisions={decisions} run={run} pending={locked} send={send} open={openAttempt} />
+      <Board run={run} active={online && active} open={openTask} />
       {view === 'summary' && <>
         <Activity events={events} />
         <Brief run={run} />
-        {(run.finalTree || run.finalCommit) && <section className="section final-result">
+        {(run.status === 'done' || run.finalTree || finalAttempts.length > 0) && <section id="final-result" tabIndex={-1} className="section final-result">
           <header className="section-head"><h2>Итог в Git</h2></header>
           <dl className="detail-metadata"><dt>Ветка</dt><dd><code>{run.branch}</code></dd>{run.finalCommit && <><dt>Коммит</dt><dd><code>{run.finalCommit}</code></dd></>}<dt>Worktree</dt><dd><code>{run.worktree}</code></dd></dl>
           <Diff key={run.finalTree ?? 'none'} runId={run.id} tree={run.finalTree} />
+          {finalAttempts.map(attempt => <AttemptDetails key={attempt.id + (jump?.id === 'attempt-' + attempt.id ? '-open' : '')}
+            attempt={attempt} run={run} expanded={jump?.id === 'attempt-' + attempt.id} />)}
         </section>}
-        <details className="brief section"><summary>Уточнение к запуску</summary><div className="brief-content"><ActionForm pending={pending} send={send} />
+        <details className="brief section"><summary>Уточнение к запуску</summary><div className="brief-content"><ActionForm pending={locked} send={send} />
           {!!run.notes.filter((note) => !note.taskId).length && <ul className="run-notes">{run.notes.filter((note) => !note.taskId).map((note, i) => <li key={i}><time dateTime={note.at}>{clock(note.at)}</time> · {note.text}</li>)}</ul>}
         </div></details>
       </>}
     </section>
-    {task && <Drawer key={task.id} run={run} task={task} active={active} pending={pending} error={error} close={() => setTaskId(null)} send={send} />}
+    {task && drawer && <Drawer key={drawer.id + (drawer.attemptId ?? '') + (drawer.rework ? '-rework' : '')}
+      run={run} task={task} active={online && active} pending={locked} error={error} close={() => setDrawer(null)} send={send} initial={drawer} />}
   </>;
 }
 
@@ -413,7 +492,7 @@ function App() {
     async function poll() {
       try {
         if (cycle % 4 === 0 || !selected) {
-          const result = await json<{ runs: Run[] }>('/api/runs', { signal: controller.signal });
+          const result = await json<{ runs: Run[] }>('/api/runs', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]) });
           if (controller.signal.aborted) return;
           setRuns(result.runs);
           if ((!selected || !result.runs.some((run) => run.id === selected)) && result.runs.length) {
@@ -422,7 +501,7 @@ function App() {
           }
         }
         if (selected) {
-          const result = await json<RunDetail>(`/api/runs/${encodeURIComponent(selected)}`, { signal: controller.signal });
+          const result = await json<RunDetail>(`/api/runs/${encodeURIComponent(selected)}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]) });
           if (controller.signal.aborted) return;
           setDetail(result);
         }
@@ -446,18 +525,23 @@ function App() {
   }, [selected, refreshVersion]);
 
   async function send(action: Action) {
-    if (!selected || lock.current) return false;
+    if (!selected || connection !== 'online' || lock.current) return false;
     lock.current = true;
     setPending(true);
     setActionError(null);
     try {
       await json<unknown>(`/api/runs/${encodeURIComponent(selected)}/actions`, {
+        signal: AbortSignal.timeout(10000),
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Autopilot': 'local' }, body: JSON.stringify(action),
       });
       refresh.current();
       return true;
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Не удалось сохранить действие.');
+      if (error instanceof TypeError || error instanceof DOMException) {
+        setConnection('offline');
+        setConnectionError('Не удалось подтвердить действие. Доска сверит состояние при подключении.');
+        refresh.current();
+      } else setActionError(error instanceof Error ? error.message : 'Не удалось сохранить действие.');
       return false;
     } finally {
       lock.current = false;
@@ -473,7 +557,7 @@ function App() {
     </div></header>
     <main className="shell">
       {connectionError && <Notice error>Доска не связалась с локальным сервером. Показываем последнее сохранённое состояние и повторяем подключение. {connectionError}</Notice>}
-      {current ? <RunDashboard key={current.run.id} detail={{ ...current, active: connection === 'online' && current.active }} runs={runs} select={choose} send={send} pending={pending} error={actionError} />
+      {current ? <RunDashboard key={current.run.id} detail={current} online={connection === 'online'} runs={runs} select={choose} send={send} pending={pending} error={actionError} />
         : <div className="run-empty">
           <h1>{connection === 'loading' || selected ? 'Загрузка запуска…' : 'Нет сохранённых запусков'}</h1>
           {connection !== 'loading' && !selected && <p>Запустите автопилот из терминала в целевом репозитории. Доска подхватит состояние автоматически.</p>}
