@@ -1,0 +1,38 @@
+{
+  "name": "autopilot-tracker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "autopilot": "./dist/runtime/cli.js"
+  },
+  "scripts": {
+    "autopilot": "node --disable-warning=ExperimentalWarning src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && tsc -p tsconfig.build.json && vite build web --outDir ../dist/web --emptyOutDir",
+    "test": "node --disable-warning=ExperimentalWarning --test --experimental-test-isolation=none tests/*.test.ts",
+    "test:browser": "node --disable-warning=ExperimentalWarning --test tests/browser.e2e.ts",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright": "1.60.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.0"
+  },
+  "files": [
+    "dist/runtime",
+    "dist/web",
+    "examples",
+    "README.md"
+  ]
+}
