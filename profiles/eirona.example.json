@@ -60,6 +60,16 @@
     ["pnpm", "test:stories"],
     ["pnpm", "test:visual"]
   ],
+  "reviewer": {"mode":"unavailable"},
+  "verification": {
+    "kind":"fullstack","risk":"critical",
+    "invariants":["Guest isolation across tabs","XP idempotency","Session recovery","Responsive keyboard navigation","Human language review for copy"],
+    "probes":{}
+  },
+  "ciArtifact": {
+    "name":"{key}-review-{sha}","workflowPath":".github/workflows/ci.yml","tested":"merge",
+    "required":["screens/mobile.png","video/journey.webm","checks/a11y.json","checks/invariants.json"]
+  },
   "workflow": "CI",
   "requiredChecks": ["bootstrap"],
   "commit": "hooks",

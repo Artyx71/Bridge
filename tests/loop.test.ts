@@ -261,10 +261,25 @@ test('B · rework commits to same branch with new artifact and approval', async 
   assert.equal(hash(readFileSync(second.archive!)), second.checksum)
   if (process.env.BRIDGE_TEST_EVIDENCE) {
     const out = process.env.BRIDGE_TEST_EVIDENCE
+    const job=f.list()[0]
+    writeFileSync(join(out,'pilot.json'),JSON.stringify({...job,archive:undefined,reason:'Synthetic pilot · signed fixture',timeline:f.s.db.prepare('select at,reason from delivery_log where issue=1 order by id').all()},null,2))
+    writeFileSync(join(out,'verification-plan.json'),JSON.stringify(JSON.parse(job.packet).verification,null,2))
+    copyFileSync(first.archive!,join(out,'first.zip'))
+    copyFileSync(join(f.p.transport.root,'reviews',keyFor(first),'review.json'),join(out,'changes.json'))
     copyFileSync(second.archive!, join(out, 'review.zip'))
     copyFileSync(join(f.p.transport.root, 'incoming', keyFor(second), 'manifest.json'), join(out, 'manifest.json'))
     copyFileSync(join(f.p.transport.root, 'reviews', keyFor(second), 'review.json'), join(out, 'review.json'))
   }
+  assert.equal(f.s.db.prepare('select count(*) n from review_receipts').get()?.n,2)
+  f.states.get(1)!.base='b'.repeat(40)
+  assert.equal(f.queue().length,0)
+  f.states.get(1)!.base=second.base
+  f.states.get(1)!.head='a'.repeat(40)
+  assert.equal(f.queue().length,0)
+  f.states.get(1)!.head=second.head!
+  assert.equal(f.queue().length,1)
+  f.s.db.exec('delete from verification_events')
+  assert.equal(f.queue().length,0)
 })
 for (const at of ['push', 'pr'])
   test('C · restart after ' + at, async (t) => {

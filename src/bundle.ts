@@ -102,7 +102,11 @@ export function bundle(home: string, run: Run, j: Job) {
     'changes.txt': git(run.repo, ['diff', '--name-status', '--no-renames', base, head!]),
     'commits.txt': git(run.repo, ['log', '--format=%H %s', base + '..' + head]),
     'review/internal.json': JSON.stringify(review.outcome, null, 2),
-    'checks/ci.json': JSON.stringify({ runId: ci, details: j.ciDetails }, null, 2),
+    'task.json': j.packet,
+    'verification-plan.json': JSON.stringify(JSON.parse(j.packet).verification,null,2),
+    'checks/behavior.json': JSON.stringify(j.evidence,null,2),
+    'review/risks.json': JSON.stringify({priorDefects:j.defects,diagnostics:j.diagnostics,manual:JSON.parse(j.packet).verification.manualDecisions},null,2),
+    'checks/ci.json': JSON.stringify({ runId: ci, artifact:j.artifact, details: j.ciDetails }, null, 2),
     'checks/results.json': JSON.stringify(qa.outcome?.checks, null, 2),
   }
   for (const path of j.files ?? []) {
@@ -111,7 +115,7 @@ export function bundle(home: string, run: Run, j: Job) {
     const entry = git(run.repo, ['ls-tree', head!, '--', path])
     if (!entry) continue
     if (!entry.startsWith('100')) throw Error('Unsupported Git mode')
-    files['source/' + path] = exact(['show', head + ':' + path])
+    files['source/' + path + (/\.html$/i.test(path)?'.txt':'')] = exact(['show', head + ':' + path])
   }
   for (const c of qa.outcome!.checks!)
     files['checks/' + safeName(c.artifact)] = readArtifact(run, qa.id, c.artifact).toString()
