@@ -298,6 +298,13 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
       j.packet = packet(p, plan, i, findings)
       j.iteration++
       j.runId = randomUUID()
+      j.evidence = undefined
+      j.qaDigest = undefined
+      j.ci = undefined
+      j.ciDetails = undefined
+      j.artifact = undefined
+      j.archive = undefined
+      j.checksum = undefined
       j.previous = j.request
       j.request = undefined
       j.verifiedAt = undefined

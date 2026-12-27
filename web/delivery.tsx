@@ -269,7 +269,7 @@ function Matrix({ job: j }: { job: Data[number]['active'][number] }) {
                   <td data-label="Ожидаемый результат">{c.expected}</td>
                   <td data-label="Тест">{plan.scenarios[i]?.name}</td>
                   <td data-label="Доказательства">{rows.map((e) => e.id.phase.toUpperCase()).join(' → ') || '—'}</td>
-                  <td data-label="Статус">{green?.status ?? (rows.length ? 'incomplete' : 'missing')}</td>
+                  <td data-label="Статус">{rows.some(e => e.status==='failed') ? 'failed' : green?.status ?? (rows.length ? 'incomplete' : 'missing')}</td>
                 </tr>
               )
             })}

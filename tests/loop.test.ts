@@ -469,6 +469,8 @@ for (const code of ['assert.fail("expected output")', 'throw Error("missing depe
     await f.run()
     assert.equal(f.agent.writes, 0)
     assert.equal(f.list()[0].phase, 'blocked')
+    const {dashboard}=await import('../src/delivery-cli.ts')
+    assert.equal(dashboard(f.s)[0].active[0].evidence?.[0]?.status,'failed')
   })
 }
 test('E · GREEN requires one observed assertion target, no skip, no zero tests', async () => {

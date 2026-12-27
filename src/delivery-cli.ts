@@ -40,7 +40,11 @@ export function dashboard(s: Store) {
       const audit = s.db
         .prepare('SELECT issue,at,reason FROM delivery_log WHERE repo=? ORDER BY id DESC LIMIT 50')
         .all(repo)
-      const active = jobs(s, repo).map((j) => ({ ...j, paused: paused(s, repo, j.issue) }))
+      const active = jobs(s, repo).map((j) => {
+        const observations = s.db.prepare('select payload from verification_events where run_id=? order by id')
+          .all(j.runId).map(row => JSON.parse(String(row.payload)))
+        return { ...j, evidence: observations.length ? observations : j.evidence, paused: paused(s, repo, j.issue) }
+      })
       const ready =
         plan.settings?.queue.filter(
           (r) =>
