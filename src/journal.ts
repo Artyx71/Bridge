@@ -29,6 +29,7 @@ export interface Job {
   head?: string
   tree?: string
   pr?: number
+  qaDigest?:string
   ci?: string
   files?: string[]
   request?: string
@@ -91,7 +92,7 @@ export function checkpoint(s: Store, j: Job, phase: Phase, reason: string) {
         result.archiveSha256 === j.checksum &&
         result.reviewRequestId === j.request &&
         j.pr &&
-        j.tree &&
+        j.tree && j.qaDigest &&
         j.head &&
         j.request &&
         j.ci &&

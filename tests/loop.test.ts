@@ -423,3 +423,14 @@ test('I · overlapping PRs are excluded and a consumed response cannot be retrie
   assert.equal(g.list()[0].phase,'blocked')
   assert.match(g.list()[0].reason,/consumed/)
 })
+test('A replaced QA log revokes eligibility even with an intact review archive',async t=>{
+  const f=setup(t)
+  await f.run()
+  f.respond(f.list()[0])
+  await f.run()
+  assert.equal(f.queue().length,1)
+  const run=f.s.get(f.list()[0].runId)
+  const qa=run.attempts.filter(a=>a.role==='qa').at(-1)!
+  writeFileSync(join(artifactRoot(run,qa.id),'test.txt'),'edited')
+  assert.equal(f.queue().length,0)
+})

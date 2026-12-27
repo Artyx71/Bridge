@@ -34,9 +34,10 @@ function trustedPath(root:string,path:string){
   if(realpathSync(file)!==file)throw Error('Linked probe')
   return file
 }
-const node=process.versions.node
+let binary:string|undefined
 function environment(){
-  return {node,version:process.version,platform:process.platform,reporter:hash(reporter)}
+  binary??=hash(readFileSync(process.execPath))
+  return {binary,version:process.version,platform:process.platform,architecture:process.arch,reporter:hash(reporter),revision:1}
 }
 function identity(run:Run,v:VerificationPlan,s:Scenario,tree:string,phase:Phase){
   const testVersion=git(run.repo,['rev-parse',v.baseSha+':'+s.test])

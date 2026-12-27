@@ -87,7 +87,14 @@ export function proof(run: Run, j: Job) {
     qa.attempt.outcome.checks.some((c) => c.status !== 'pass' || c.exitCode !== 0)
   )
     throw Error('Missing local proof')
-  return { qa: qa.attempt, review: review.attempt }
+  const logs=qa.attempt.outcome.checks.map(c=>{
+    const report=readArtifact(run,qa.attempt.id,c.artifact)
+    if(!report.length||c.tests===0)throw Error('Missing local check')
+    return {name:c.artifact,checksum:hash(report)}
+  })
+  const qaDigest=hash(JSON.stringify([qa.attempt.id,qa.attempt.outcome.checks,logs,review.attempt.id,review.attempt.outcome]))
+  if(j.phase!=='implementing'&&j.qaDigest!==qaDigest)throw Error('Local evidence changed')
+  return { qa: qa.attempt, review: review.attempt,qaDigest }
 }
 export function bundle(home: string, run: Run, j: Job) {
   const { qa, review } = proof(run, j)
@@ -107,6 +114,7 @@ export function bundle(home: string, run: Run, j: Job) {
     'checks/behavior.json': JSON.stringify(j.evidence,null,2),
     'review/risks.json': JSON.stringify({priorDefects:j.defects,diagnostics:j.diagnostics,manual:JSON.parse(j.packet).verification.manualDecisions},null,2),
     'checks/ci.json': JSON.stringify({ runId: ci, artifact:j.artifact, details: j.ciDetails }, null, 2),
+    'checks/identity.json':JSON.stringify({qa:qa.id,review:review.id,digest:j.qaDigest}),
     'checks/results.json': JSON.stringify(qa.outcome?.checks, null, 2),
   }
   for (const path of j.files ?? []) {

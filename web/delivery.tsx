@@ -221,7 +221,7 @@ function Matrix({job:j}:{job:Data[number]['active'][number]}){
   const events=j.evidence??[]
   const last=events.at(-1)
   return <>
-    <p>Issue #{j.issue} · PR {j.pr??'—'} · Итерация {j.iteration} · CI {j.ci??'—'} · Reviewer {j.reviewerId??'—'}</p>
+    <p>Issue #{j.issue} · PR {j.pr??'—'} · Итерация {j.iteration} · QA {j.qaDigest?.slice(0,10)??'—'} · CI {j.ci??'—'} · Reviewer {j.reviewerId??'—'}</p>
     <p>Base {j.base.slice(0,10)} · HEAD {j.head?.slice(0,10)??'—'} · Последний срез {last?.id.slice??'—'}</p>
     <div className="matrix" tabIndex={0} role="region" aria-label="Прокрутка критериев">
       <table>

@@ -192,7 +192,7 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
     j.tree = run.finalTree
     j.files = git(run.repo, ['diff', '--no-renames', '--name-only', j.base, j.head!]).split('\n')
     j.evidence=evidence(s,run,verification)
-    proof(run, j)
+    j.qaDigest=proof(run,j).qaDigest
     j.ci = undefined
     j.operation = 'publish:' + j.head
     save('publishing', 'Run complete')
