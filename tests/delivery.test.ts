@@ -71,3 +71,20 @@ test('synthetic merge CI requires matching PR, head and base',()=>{
   assert.ok(!related(r,j,'old'))
   assert.ok(!related(r,{...j,head:'other'},'merge'))
 })
+
+import { archive,LocalDirectoryReviewTransport,safeName } from '../src/bundle.ts'
+import { symlinkSync } from 'node:fs'
+test('immutable transport, deterministic ZIP, no traversal, secrets or symlinks',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'transport-'))
+  t.after(()=>rmSync(dir,{recursive:true}))
+  const local=new LocalDirectoryReviewTransport(dir)
+  for(const path of ['../file','a/../../b','/etc/passwd','cookie.json','a/.env','node_modules/a'])assert.throws(()=>safeName(path))
+  symlinkSync(tmpdir(),join(dir,'link'))
+  assert.throws(()=>local.put('link/test',Buffer.of(1)))
+  local.put('a/b',Buffer.of(1))
+  local.put('a/b',Buffer.of(1))
+  assert.throws(()=>local.put('a/b',Buffer.of(2)))
+  const build=()=>archive(join(dir,'a.zip'),{'README.md':'sample'})
+  assert.equal(build(),build())
+  assert.throws(()=>archive(join(dir,'bad.zip'),{'a.txt':'Bearer abcdefghijklmnop'}))
+})
