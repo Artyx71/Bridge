@@ -25,7 +25,7 @@ A — audited existing flows and local CLI 0.177.4. No weekly remaining value in
 flowchart TD
   git[Git commit and ROADMAP] --> plan
   gh[gh read API and Project] --> plan[Eligibility graph]
-  plan --> journal[(Store v2)]
+  plan --> journal[(Store v3)]
   journal --> scheduler[One scheduler per home]
   scheduler --> runner[Bridge Runner and Guardian]
   runner --> qa[Tree-bound QA then reviewer]
@@ -58,4 +58,8 @@ J runs npm test and npm run test:browser. Scenarios use simulated agents, GitHub
 
 ## Current limits
 
-This is a reviewable vertical slice. EIRONA host-side setup, registered slot lifecycle, TEST/visual/live execution, Project mutations via delivery.py, automated CI diagnosis and multimedia export are not enabled. The generic worker requires a separately isolated machine and review of commands, hooks and tools. Do not activate it for EIRONA. External writer identity and real provider execution remain unverified. No dynamic weekly balance, independent resource pools, full integration suite across PRs, screen for granting permissions, or automated reconciliation of divergent branches. Existing single-goal runs remain available.
+This is a reviewable vertical slice. EIRONA host-side setup, registered slot lifecycle, TEST/visual/live execution, Project mutations via delivery.py, automated CI repair and multimedia export are not enabled. The generic worker requires a separately isolated machine and review of commands, hooks and tools. Do not activate it for EIRONA. External writer identity and real provider execution remain unverified. No dynamic weekly balance, independent resource pools, full integration suite across PRs, screen for granting permissions, or automated reconciliation of divergent branches. Existing single-goal runs remain available.
+
+## Verification revision
+
+Read [the verification contract](verification.md) before activation. A v3 job needs a current plan and signed reviewer result. Earlier jobs remain in history and cannot be promoted on old evidence. Recreate an obsolete plan only after checking branch ownership and outstanding PRs. The queue command queries live providers. The dashboard displays a dated observation.

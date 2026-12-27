@@ -12,3 +12,15 @@ The transport root is private. No sharing, public links, browser session access 
 ## Handshake
 
 The only schema exception is incoming/HANDSHAKE/archiveSha256/UUID. Manifest fields are kind=handshake, reviewRequestId, archiveSha256. Verify both hashes as usual. Read the random nonce in README.md inside review.zip. Return exactly reviewRequestId and nonce in review.json under reviews/HANDSHAKE/archiveSha256/UUID and publish COMPLETE.json as above. No GitHub operation, finding or approval. This tests a round trip, not identity. An operator must verify the private folder ACL and trusted writer independently before setting transport.trusted. Shared or compromised folders cannot establish attribution. The receipt is bound to the local home, repository, provider and root. Rotate the root after any change of trust.
+
+## Authenticated completion for development reviews
+
+Pin a separate trusted reviewer's Ed25519 public key (SPKI PEM) and stable id under reviewer with mode authenticated in the private profile. Check the key through an independent channel. The signing service must authenticate the reviewer and own its key outside Bridge and the shared folder. Never sign arbitrary inbox bytes or put a private key in a prompt, repository, job or Drive.
+
+For non-handshake responses COMPLETE.json additionally requires reviewerId and signature. Signature is standard base64 of the Ed25519 signature over the UTF-8 bytes of the following JS expression, without a trailing newline. The digest uses the exact review.json bytes. The domain string binds protocol and version.
+
+```js
+JSON.stringify(["bridge.review.v1", reviewerId, sha256LowerHex], null, 2)
+```
+
+Bridge checks the pinned identity, signed bytes, result schema, all request bindings, review time and live provider state. A consumed UUID is recorded transactionally. A later eligibility check rereads the signed response without applying its effects twice. Keep all files available until merge. The transport challenge still uses only the two checksum fields. Reviewer modes manual, unverified and unavailable cannot unlock delivery. Manually supplied files remain informational. A signature attests control of the pinned key, never a human approval or the brand of model used.

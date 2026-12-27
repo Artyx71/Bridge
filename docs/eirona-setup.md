@@ -37,3 +37,5 @@ node dist/runtime/cli.js delivery start --project "$HOME/.config/bridge/project.
 ```
 
 Профиль фиксируется хешем на время задания. Изменение требует проверки состояния. Для остановки и восстановления см. [recovery](recovery.md), [systemd](systemd.md) и [настройку ревью](chatgpt-reviewer-setup.md).
+
+The example requires a proposed Actions v1 artifact named from the issue key and tested merge SHA. This is a proposed integration contract. Existing web reports alone do not satisfy it. Map approved checkboxes to pinned behavior tests and review the actual workflow before scheduling. The registered-slot adapter and human language acceptance remain blocked. Never use the isolated demo as a substitute for slot registration.

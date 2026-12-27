@@ -12,3 +12,5 @@ node dist/runtime/cli.js delivery handshake --project "$HOME/.config/bridge/proj
 ```
 
 Контрольная сумма подтверждает байты. Подлинность автора она не доказывает. Протокол и ограничения описаны в [external-review-protocol.md](external-review-protocol.md).
+
+Для автоматического допуска нужен отдельный аутентифицированный подписывающий reviewer. Обычный файловый ответ ChatGPT остаётся неподтверждённым. Не передавайте ключи в ChatGPT. До настройки доверенного издателя оставьте reviewer.mode равным unavailable. См. [подписание результата](external-review-protocol.md#authenticated-completion-for-development-reviews).

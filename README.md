@@ -6,7 +6,7 @@
 
 [Устройство и ограничения](docs/autonomous-delivery.md) · [Профиль и запуск EIRONA](docs/eirona-setup.md) · [Внешнее ревью](docs/chatgpt-reviewer-setup.md) · [Безопасность](docs/security.md) · [Восстановление](docs/recovery.md) · [systemd](docs/systemd.md)
 
-По умолчанию delivery читает GitHub и сохраняет локальный план. Для первого просмотра после сборки выполните команды из корня Bridge. Укажите свой клон. Нужны gh, zip и unzip. Перед открытием существующей базы сделайте резервную копию при остановленных процессах. Версия 0.1.1 не откроет обновлённую схему v2.
+По умолчанию delivery читает GitHub и сохраняет локальный план. Для первого просмотра после сборки выполните команды из корня Bridge. Укажите свой клон. Нужны gh, zip и unzip. Для проверки архивов Actions нужен Python 3. [План проверок, пилот и ограничения](docs/verification.md). Перед открытием существующей базы сделайте резервную копию при остановленных процессах. Версия 0.1.1 не откроет обновлённую схему v3.
 
 ```bash
 node dist/runtime/cli.js delivery simulate --repo ../eirona-app --dry-run --home "$HOME/.local/state/bridge-review"
