@@ -35,6 +35,7 @@ export interface Profile {
   requiredChecks: string[]
   commit: 'hooks' | 'tree'
   adapter: 'registered-slot' | 'isolated'
+  reviewer?: {mode:'authenticated'|'manual'|'unverified'|'unavailable'; id?:string; publicKey?:string}
   transport: { provider: 'local' | 'rclone'; root: string; trusted: boolean }
   resources: { maxOpenPullRequests: number; minRamMiB: number; minDiskMiB: number }
   budget: {

@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { mkdtempSync,rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, statfsSync } from 'node:fs'
 import { freemem } from 'node:os'
@@ -15,7 +18,7 @@ import { branch, github } from './publication.ts'
 import type { Publisher } from './publication.ts'
 import { bundle, proof } from './bundle.ts'
 import type { Transport } from './bundle.ts'
-import { handshake, keyFor, manifest, receive, send, transport, validate } from './review.ts'
+import { handshake, keyFor, manifest, authenticatedReview, send, transport, validate } from './review.ts'
 import type { Review } from './review.ts'
 import { publicError } from './safety.ts'
 import { stamp } from './domain.ts'
@@ -227,9 +230,9 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
   if (j.phase === 'external_review_pending') {
     let review: Review
     try {
-      const data = receive(io.transport, keyFor(j), j.request!)
+      const data = authenticatedReview(io.transport,p,j)
       if (!data) return
-      review = validate(data, p, j)
+      review = data
     } catch (error) {
       if (/Drive read/.test(publicError(error))) throw error
       if (/Stale or foreign review: headSha/.test(publicError(error))) {
@@ -242,6 +245,7 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
       return block(s, j, publicError(error))
     }
     if (!observed(s, j, io.publisher) || stopped()) return
+    j.reviewerId=p.reviewer?.id
     j.response = review
     if (review.humanDecisions.length || ['BLOCKED', 'NEEDS_HUMAN'].includes(review.verdict))
       return block(s, j, 'Reviewer requests human decision')
@@ -324,7 +328,8 @@ export async function tick(s: Store, p: Profile, plan: Plan, io: Services, issue
     }
   }
 }
-export function queue(s: Store, p: Profile, plan: Plan) {
+export function queue(s: Store, p: Profile, plan: Plan, publisher=github(p)) {
+  if(!p.transport.trusted||p.reviewer?.mode!=='authenticated')return []
   const all = jobs(s, p.repository)
   const sorted = all
     .filter(
@@ -342,30 +347,31 @@ export function queue(s: Store, p: Profile, plan: Plan) {
     .filter((j) => {
       try {
         proof(s.get(j.runId), j)
-        return validate(j.response, p, j).verdict === 'APPROVE' && hash(readFileSync(j.archive!)) === j.checksum
+        const now=publisher.inspect(j)
+        if(!now.open||now.merged||!now.clear||now.number!==j.pr||now.branch!==j.branch||now.head!==j.head||now.base!==j.base||
+          now.ci!=='success'||!now.runId||now.runId!==j.ci||JSON.stringify(now.details)!==JSON.stringify(j.ciDetails))return false
+        const review=authenticatedReview(transport(p),p,j)
+        return review?.verdict==='APPROVE'&&JSON.stringify(review)===JSON.stringify(j.response)&&hash(readFileSync(j.archive!))===j.checksum
       } catch {
         return false
       }
     })
     .sort((a, b) => plan.items.findIndex((i) => i.issue === a.issue) - plan.items.findIndex((i) => i.issue === b.issue))
-  return sorted.map((j, i) => {
-    let compatibility = 'single'
-    if (i > 0) {
-      compatibility = 'pairwise clean'
-      try {
-        for (const prior of sorted.slice(0, i)) git(p.localPath, ['merge-tree', '--write-tree', prior.head!, j.head!])
-      } catch {
-        compatibility = 'conflict or unverified'
-      }
+  const dir=mkdtempSync(join(tmpdir(),'bridge-stack-'))
+  try{
+    const env={GIT_OBJECT_DIRECTORY:dir,GIT_ALTERNATE_OBJECT_DIRECTORIES:git(p.localPath,['rev-parse','--path-format=absolute','--git-path','objects'])}
+    let combined:string|undefined
+    const entries=[]
+    for(const j of sorted){
+      if(combined){
+        try{
+          const tree=git(p.localPath,['merge-tree','--write-tree','--merge-base='+plan.base,combined,j.head!],env)
+          combined=git(p.localPath,['commit-tree',tree,'-p',combined,'-m','Temporary compatibility check'],env)
+        }catch{break}
+      }else combined=j.head
+      entries.push({issue:j.issue,key:j.key,pr:j.pr,head:j.head,verifiedAt:j.verifiedAt,recheckAfterPrevious:entries.length>0,
+        compatibility:entries.length?'text only, functional compatibility unverified':'single'})
     }
-    return {
-      issue: j.issue,
-      key: j.key,
-      pr: j.pr,
-      head: j.head,
-      verifiedAt: j.verifiedAt,
-      recheckAfterPrevious: i > 0,
-      compatibility,
-    }
-  })
+    return entries
+  }finally{rmSync(dir,{recursive:true,force:true})}
 }

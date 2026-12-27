@@ -36,6 +36,7 @@ export interface Job {
   archive?: string
   checksum?: string
   createdAt?: string
+  reviewerId?:string
   response?: unknown
   defects: string[]
   verifiedAt?: string
@@ -82,7 +83,7 @@ export function checkpoint(s: Store, j: Job, phase: Phase, reason: string) {
     if (
       phase === 'ready_for_human' &&
       !(
-        result?.verdict === 'APPROVE' &&
+        j.reviewerId && result?.verdict === 'APPROVE' &&
         result.headSha === j.head &&
         result.archiveSha256 === j.checksum &&
         result.reviewRequestId === j.request &&

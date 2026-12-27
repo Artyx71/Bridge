@@ -1,3 +1,4 @@
+import { generateKeyPairSync,sign } from 'node:crypto'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,7 +13,7 @@ import { jobs, checkpoint } from '../src/journal.ts'
 import type { Job } from '../src/journal.ts'
 import { Runner } from '../src/runner.ts'
 import { LocalDirectoryReviewTransport } from '../src/bundle.ts'
-import { encode, identity, keyFor } from '../src/review.ts'
+import { encode, identity, keyFor,signatureInput } from '../src/review.ts'
 import { hash, profile } from '../src/planner.ts'
 import type { Candidate, Plan } from '../src/planner.ts'
 import { push } from '../src/publication.ts'
@@ -69,6 +70,8 @@ function setup(t: TestContext, count = 1) {
   const { store: s, repo, temp } = f
   const p = profile('profiles/eirona.example.json', repo)
   p.repository = 'example/demo'
+  const {publicKey,privateKey}=generateKeyPairSync('ed25519')
+  p.reviewer={mode:'authenticated',id:'fixture',publicKey:publicKey.export({format:'pem',type:'spki'}).toString()}
   p.adapter = 'isolated'
   p.commit = 'tree'
   p.policy.allowProductionWrites = p.policy.allowPublication = true
@@ -148,7 +151,7 @@ function setup(t: TestContext, count = 1) {
   const run = () =>
     tick(s, p, plan, { publisher, runner: new Runner(s, agent), verified: true, transport, fixture: true })
   const list = () => jobs(s, p.repository)
-  const respond = (j: Job, changes = false, extra = {}) => {
+  const respond = (j: Job, changes = false, extra = {}, signed=true) => {
     const finding = {
       id: 'R' + j.iteration,
       severity: 'P1',
@@ -175,7 +178,7 @@ function setup(t: TestContext, count = 1) {
     })
     const path = 'reviews/' + keyFor(j) + '/'
     transport.put(path + 'review.json', bytes)
-    transport.put(path + 'COMPLETE.json', encode({ reviewRequestId: j.request, reviewSha256: hash(bytes) }))
+    transport.put(path + 'COMPLETE.json', encode({ reviewRequestId: j.request, reviewSha256: hash(bytes), reviewerId:"fixture",signature:signed?sign(null,signatureInput("fixture",bytes),privateKey).toString("base64"):undefined }))
   }
   return {
     run,
@@ -186,7 +189,7 @@ function setup(t: TestContext, count = 1) {
     agent,
     s,
     p,
-    queue: () => queue(s, p, plan),
+    queue: () => queue(s, p, plan,publisher),
     crash: (x: string) => {
       crash = x
     },
@@ -208,7 +211,7 @@ test('A/E/F · serial jobs, verified queue and invalidation on manual merge', as
     [1, 2, 3],
   )
   assert.equal(f.agent.writes, 3)
-  assert.equal(f.queue()[1].compatibility, 'pairwise clean')
+  assert.equal(f.queue()[1].compatibility, 'text only, functional compatibility unverified')
   f.states.get(1)!.merged = true
   f.plan.base = f.list()[0].head!
   git(f.p.localPath, ['switch', '--detach', f.plan.base])
@@ -306,4 +309,21 @@ test('contradictory approval and blockers, duplicate defect and budget fail clos
   await g.run()
   assert.equal(g.agent.writes, 0)
   assert.match(g.list()[0].reason, /budget/)
+})
+
+test('B1 · a checksum and transport trust cannot authenticate an unsigned review', async t=>{
+  const f=setup(t)
+  await f.run()
+  f.respond(f.list()[0],false,{},false)
+  await f.run()
+  assert.notEqual(f.list()[0].phase,'ready_for_human')
+})
+test('B2 · changed CI invalidates a queued PR without waiting for TTL',async t=>{
+  const f=setup(t)
+  await f.run()
+  f.respond(f.list()[0])
+  await f.run()
+  assert.equal(f.queue().length,1)
+  f.states.get(1)!.ci='failure'
+  assert.equal(f.queue().length,0)
 })
