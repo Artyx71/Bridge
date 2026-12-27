@@ -7,7 +7,7 @@ export type TaskStatus = 'planned' | 'ready' | 'working' | 'checking' | 'done' |
 export type FailureKind = 'environment' | 'model' | 'invalid' | 'timeout' | 'interrupted' | 'transient' | 'blocked'
 export interface Command { label: string; argv: string[] }
 export interface CommandEvent { command: string; exitCode: number; output?: string }
-export interface CheckResult extends Command { exitCode: number | null; status: 'pass' | 'fail' | 'timeout' | 'error'; artifact: string }
+export interface CheckResult extends Command { durationMs?:number; tests?:number; exitCode: number | null; status: 'pass' | 'fail' | 'timeout' | 'error'; artifact: string }
 export interface Passport {
   root: string
   head: string
@@ -94,6 +94,7 @@ export interface Decision {
 }
 export interface Note { at: string; text: string; taskId?: string; kind: 'clarification' | 'rework' | 'doubt' | 'backlog' }
 export interface Run {
+  delivery?: { repository:string; issue:number; scope:string[]; forbidden:string[]; hooks:boolean; maxAttempts:number; calls:number }
   id: string
   repo: string
   dir: string

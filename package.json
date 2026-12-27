@@ -12,12 +12,13 @@
   "scripts": {
     "autopilot": "node --disable-warning=ExperimentalWarning src/cli.ts",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && tsc -p tsconfig.build.json && vite build web --outDir ../dist/web --emptyOutDir",
+    "build": "npm run typecheck && tsc -p tsconfig.build.json && cp src/inspect_zip.py dist/runtime/ && vite build web --outDir ../dist/web --emptyOutDir",
     "test": "node --disable-warning=ExperimentalWarning --test --experimental-test-isolation=none tests/*.test.ts",
     "test:browser": "node --disable-warning=ExperimentalWarning --test tests/browser.e2e.ts",
     "prepack": "npm run build"
   },
   "dependencies": {
+    "ajv": "8.20.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -33,6 +34,9 @@
     "dist/runtime",
     "dist/web",
     "examples",
-    "README.md"
+    "README.md",
+    "profiles",
+    "schemas",
+    "docs"
   ]
 }

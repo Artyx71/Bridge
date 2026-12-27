@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "reviewRequestId": "ca0450e5-f327-465c-950b-44f989f839b9",
+  "repository": "example/demo",
+  "issue": 1,
+  "pr": 2,
+  "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "archiveSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "reviewIteration": 1,
+  "provider": "local",
+  "verdict": "APPROVE",
+  "summary": "Synthetic example",
+  "verified": [
+    "Schema example only"
+  ],
+  "findings": [],
+  "limitations": [
+    "Not a real review"
+  ],
+  "humanDecisions": [],
+  "reviewedAt": "2026-01-01T00:00:00Z"
+}

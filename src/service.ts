@@ -8,6 +8,7 @@ import type { Store } from './storage.ts'
 import type { Runner } from './runner.ts'
 
 export interface RunOptions {
+  delivery?: NonNullable<Run['delivery']> & { id:string; parent:string }
   goal: string
   models?: Models
   checks?: Command[]
@@ -44,18 +45,18 @@ export function parseCommands(values: string[]): Command[] {
 }
 export function createRun(store: Store, project: Project, options: RunOptions): Run {
   if (!options.goal.trim() || options.goal.length > 64000) throw new Error('Цель должна содержать от 1 до 64 000 символов')
-  const id = randomUUID()
+  const id = options.delivery?.id ?? randomUUID()
   const at = stamp()
   const repo = project.passport.root
   const fromRepo = relative(repo, store.home)
   if (!fromRepo || (!fromRepo.startsWith('../') && fromRepo !== '..' && !isAbsolute(fromRepo))) {
     throw new Error('Хранилище трекера должно находиться вне checkout целевого проекта')
   }
-  const base = git(repo, ['rev-parse', '--verify', 'HEAD'])
+  const base = options.delivery?.parent ?? git(repo, ['rev-parse', '--verify', 'HEAD'])
   const branch = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
   const dir = join(store.home, 'runs', id)
   const run: Run = {
-    id, repo, dir, worktree: join(dir, 'worktree'), branch: `autopilot/${id}`, base,
+    id, repo, dir, delivery: options.delivery, worktree: join(dir, 'worktree'), branch: `autopilot/${id}`, base,
     goal: clean(options.goal), passport: { ...project.passport, head: base, branch },
     status: 'queued', paused: false, tasks: [], attempts: [], decisions: [], notes: [],
     models: { ...project.models, ...options.models }, checks: options.checks ?? project.checks, setup: options.setup ?? project.setup,
@@ -70,6 +71,7 @@ export function createRun(store: Store, project: Project, options: RunOptions): 
 
 export function updateRunChecks(store: Store, id: string, checks: Command[] | undefined, setup: Command[] | undefined): Run {
   return store.change(id, 'user.checks', run => {
+    if (run.delivery) throw Error('Delivery checks are profile-owned')
     if (run.status === 'done' || run.status === 'running' && !run.paused
       || run.attempts.some(a => a.status === 'intent' || a.status === 'running')) {
       throw new Error('Сначала поставьте запуск на паузу и дождитесь завершения активных попыток')
@@ -152,6 +154,7 @@ export function changeByUser(store: Store, id: string, a: Action): Run {
   }, a.taskId ?? a.decisionId ?? '')
 }
 export function useAction(store: Store, runner: Runner, id: string, a: Action): Run {
+  if (store.get(id).delivery) throw Error('Use delivery controls')
   const run = changeByUser(store, id, a)
   if (!run.paused && run.status !== 'done' && ['resume', 'approve', 'rework'].includes(a.action)) {
     // Ответ API возвращается до синхронных операций Git с большим снимком.

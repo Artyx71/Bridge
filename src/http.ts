@@ -1,3 +1,5 @@
+import { dashboard } from './delivery-cli.ts'
+import { pause,read } from './journal.ts'
 import { createServer } from 'node:http'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -38,6 +40,7 @@ export function handler(store: Store, runner: Runner, origin: string, instance: 
     if (request.method !== 'POST' && request.method !== 'GET') return data({ error: 'Метод недоступен' }, 405)
     try {
       if (request.method === 'GET') {
+        if(url.pathname==='/api/delivery')return data(dashboard(store))
         if (url.pathname === '/api/health') return data({ instance })
         if (url.pathname === '/api/runs') return data({ runs: store.list() })
         if (url.pathname === '/') {
@@ -46,6 +49,12 @@ export function handler(store: Store, runner: Runner, origin: string, instance: 
         }
         const asset = /^\/assets\/([\w.-]+\.(js|css))$/.exec(url.pathname)
         if (asset && existsSync(join(web, 'assets', asset[1]))) return file(readFileSync(join(web, 'assets', asset[1])), asset[2])
+      }
+      if(request.method==='POST'&&url.pathname==='/api/delivery'){
+        const {repo,issue,paused}=await request.json()
+        if(typeof repo!=='string'||!Number.isSafeInteger(issue)||issue<0||typeof paused!=='boolean'||!read(store,repo))throw Error('Invalid control')
+        pause(store,repo,issue,paused)
+        return data({ok:true})
       }
       if (request.method === 'POST' && url.pathname === '/api/stop') {
         setImmediate(shutdown)

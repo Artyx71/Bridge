@@ -1,6 +1,10 @@
+import { observe } from './probes.ts'
+import type { VerificationPlan } from './verification.ts'
+import { git } from './workspace.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { paused } from './journal.ts'
 import { rolePrompt, validRoleResult } from './agents.ts'
 import { profiles, stamp } from './domain.ts'
 import type { Attempt, Brief, Command, Decision, Handoff, Outcome, PlanResult, Role, Run, Task, Verdict } from './domain.ts'
@@ -254,6 +258,14 @@ export class Runner {
   }
 
   #openAttempt(run: Run, role: Role, taskId: string, tree: string, ignore: Set<string>) {
+    if (run.delivery) {
+      const d=run.delivery
+      if (paused(this.store,d.repository,d.issue)) throw Error('Delivery paused')
+      const week=Date.now()-7*86400000
+      const used=this.store.list().flatMap(r=>r.delivery?r.attempts:[]).filter(a=>Date.parse(a.startedAt)>=week).length
+      if (run.attempts.length>=d.maxAttempts || used>=d.calls) throw Error('Delivery budget exhausted')
+      if (run.attempts.some(a=>a.outcome?.reason?.includes('rate limit'))) throw Error('Codex rate limit')
+    }
     const t = taskOf(run, taskId)
     const prior = run.attempts.filter(a => a.taskId === taskId && a.role === role && a.tree === tree
       && a.generation === generation(run, taskId) && !ignore.has(a.id)
@@ -412,6 +424,7 @@ export class Runner {
   async #verify(run: Run, id: string, tree: string, ignore: Set<string>) {
     const settled = await Promise.allSettled(checkRoles
       .filter(role => !findProof(run, id, tree, role, ignore))
+      .slice(0,run.delivery ? 1 : 2)
       .map(role => this.#execute(this.store.get(run.id), role, id, tree, ignore)))
     const unknown = settled.find(s => s.status === 'rejected')
     if (unknown) throw unknown.reason
@@ -453,16 +466,31 @@ export class Runner {
       if (before.paused || before.status === 'done' || before.status === 'blocked') return
       const tree = this.#syncWorkspace(id)
       const run = this.store.get(id)
+      const plan:VerificationPlan|undefined=run.delivery&&run.goal.startsWith('{')?JSON.parse(run.goal).verification:undefined
+      const mapped=plan?.scenarios.every(x=>x.test!=='unmapped')?plan:undefined
+      if(mapped&&!run.brief){
+        this.#change(id,'delivery.slices',r=>{
+          r.brief={result:'Verified behaviors',criteria:mapped.acceptanceCriteria.map(c=>c.expected),deliverables:mapped.scope,gates:[]}
+          r.tasks=mapped.scenarios.map((s,k)=>({id:s.id,title:mapped.acceptanceCriteria[k].expected,description:s.name,
+            criteria:[mapped.acceptanceCriteria[k].expected],dependsOn:s.dependsOn,gate:'',generation:0,profile:'standard',status:k?'planned':'ready'}))
+        })
+        continue
+      }
       if (!run.brief) { await this.#execute(run, 'pm', '', tree, ignore); continue }
       if (!run.tasks.length) { await this.#execute(run, 'orchestrator', '', tree, ignore); continue }
 
       const checking = run.tasks.find(t => t.status === 'checking' && t.tree && !blockedByDecision(run, t.id))
       if (checking) {
+        if(mapped)observe(this.store,run,mapped,mapped.scenarios.find(x=>x.id===checking.id)!,checking.tree!,'green')
         await this.#verify(run, checking.id, checking.tree!, ignore)
         continue
       }
       const ready = run.tasks.find(t => t.status === 'ready')
       if (ready) {
+        if(mapped){
+          const scenario=mapped.scenarios.find(x=>x.id===ready.id)!
+          if(!scenario.exception)observe(this.store,run,mapped,scenario,git(run.repo,['rev-parse',mapped.baseSha+'^{tree}']),'red')
+        }
         const rejectedTrees = new Set(run.attempts.filter(a => a.taskId === ready.id && a.generation === ready.generation
           && proofFor(run, a)?.verdict === 'fail').map(a => a.tree))
         const leadTried = run.attempts.some(a => a.role === 'lead' && a.taskId === ready.id && a.generation === ready.generation)
@@ -495,6 +523,10 @@ export class Runner {
         continue
       }
 
+      if(mapped)for(const scenario of mapped.scenarios){
+        observe(this.store,final,mapped,scenario,tree,'green')
+        if(scenario.mutation)observe(this.store,final,mapped,scenario,tree,'mutation')
+      }
       const commit = finalize(final, tree)
       this.#change(id, 'run.completed', r => {
         r.finalCommit = commit

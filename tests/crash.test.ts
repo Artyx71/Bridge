@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { statSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -148,4 +148,56 @@ test('Команда QA открывает изолированный loopback �
   assert.equal(qas[1].outcome?.artifacts?.includes('local-http.txt'), true)
   assert.match(readFileSync(join(f.run.dir, 'attempts', qas[1].id, 'artifacts', 'check-1.txt'), 'utf8'), /Сохранённая проверка снимка/)
   assert.equal(existsSync(join(f.run.worktree, 'local-http.txt')), false)
+})
+
+test('delivery scheduler holds one lease, respects pause after SIGTERM and restart',enough,async t=>{
+  const f=projectFixture({goal:'unrelated'})
+  const {pause,paused}=await import('../src/journal.ts')
+  const profile=JSON.parse(readFileSync('profiles/eirona.example.json','utf8'))
+  profile.policy.allowProductionWrites=true
+  const path=join(f.temp,'project.json')
+  writeFileSync(path,JSON.stringify(profile))
+  pause(f.store,profile.repository,0,true)
+  const lock=join(f.home,'delivery.lock')
+  // Acquiring the lock to observe it races the scheduler during startup.
+  const free=()=>{
+    const inode=statSync(lock,{throwIfNoEntry:false})?.ino
+    return !inode||!readFileSync('/proc/locks','utf8').split('\n').some(line=>line.includes(' FLOCK ')&&line.includes(':'+inode+' '))
+  }
+  const launch=()=>spawn(process.execPath,[cli,'delivery','start','--project',path,'--apply','--foreground','--home',f.home],{stdio:'ignore'})
+  const first=launch()
+  t.after(()=>{if(first.exitCode===null&&!first.signalCode)first.kill();f.remove()})
+  await waitFor(()=>!free(),'lease')
+  const duplicate=launch()
+  await waitFor(()=>duplicate.exitCode!==null,'conflict')
+  assert.equal(duplicate.exitCode,73)
+  first.kill('SIGTERM')
+  await waitFor(free,'release')
+  const restarted=launch()
+  try{
+    await waitFor(()=>!free(),'restart')
+    assert.ok(paused(f.store,profile.repository))
+  }finally{restarted.kill('SIGTERM');await waitFor(free,'shutdown')}
+})
+
+test('delivery fixture uses real Guardian, restricted QA and verified snapshot', enough, t=>{
+  const code='test -s result.txt && test ! -e /run/docker.sock && test ! -e /run/user && echo "tests 1"'
+  const f=projectFixture({goal:'sample',checks:[{label:'check',argv:['/bin/sh','-c',code]}]})
+  t.after(f.remove)
+  f.store.change(f.run.id,'delivery.fixture',r=>{
+    r.delivery={repository:'example/demo',issue:1,scope:['result.txt'],forbidden:[],hooks:false,maxAttempts:12,calls:12}
+  })
+  const worker=`
+    import { Store } from './src/storage.ts'
+    import { Guardian } from './src/guardian.ts'
+    import { Runner } from './src/runner.ts'
+    const s=new Store(process.argv[1])
+    await new Runner(s,new Guardian()).start(process.argv[2])
+    s.close()
+  `
+  const result=spawnSync('sh',['-c',leaseCommand,'test',join(f.home,'delivery.lock'),process.execPath,'--input-type=module','-e',worker,f.home,f.run.id],{encoding:'utf8',timeout:30000})
+  assert.equal(result.status,0,result.stderr)
+  const run=f.store.get(f.run.id)
+  assert.equal(run.status,'done',run.reason)
+  assert.equal(run.attempts.find(a=>a.role==='qa')?.outcome?.checks?.[1].tests,1)
 })

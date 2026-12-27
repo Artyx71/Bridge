@@ -216,3 +216,26 @@ textarea { min-height: 74px; width: 100%; resize: vertical; padding: 8px 10px; b
   .run-focus .proof-badges { margin-bottom: 0; }
   .run-focus .btn { max-width: 100%; }
 }
+.delivery { line-height: 1.5; font-size: .9rem; overflow-wrap: anywhere; }
+.delivery .run-hero, .delivery h2 { margin: 24px 0 12px; }
+.delivery h2 { font-size: 1.15rem; }
+.delivery-grid { display:grid; grid-template-columns: minmax(0, 2fr) minmax(0,1fr); gap:32px; }
+.delivery details,.delivery aside p { padding:14px; background:white; border:1px solid var(--border); border-radius:10px; margin:8px 0; }
+.delivery summary { cursor:pointer; }
+.delivery summary small,.delivery summary span { display:block; margin-top:4px; color:var(--muted); }
+.delivery summary span { color:var(--warning); font-size:.8rem; }
+.delivery .btn { margin:0 6px 6px 0; }
+.delivery pre { margin-top:14px; }
+@media(max-width:800px){.delivery-grid{display:block}.delivery .run-hero{flex-wrap:wrap}}
+.delivery .matrix {overflow:auto;margin-top:1rem}
+.delivery table {border-collapse:collapse;width:100%;text-align:left;font-size:.9rem}
+.delivery caption {text-align:left;font-weight:600;margin:8px 0}
+.delivery th,.delivery td {padding:12px;border-bottom:1px solid var(--border);min-width:9rem}
+.delivery thead {background:#f1f5f7}
+.delivery :focus-visible {outline:3px solid #23639c;outline-offset:2px}
+@media(max-width:650px){
+  .delivery .matrix thead {position:absolute;clip-path:inset(100%);height:1px;width:1px;overflow:hidden}
+  .delivery .matrix tr {display:grid}
+  .delivery .matrix :is(th,td) {padding:8px;overflow-wrap:anywhere}
+  .delivery .matrix td::before {content:attr(data-label);display:block;color:var(--muted);font-size:.8rem}
+}

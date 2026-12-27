@@ -1,0 +1,21 @@
+[Unit]
+Description=Bridge delivery (local scheduler)
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:%h/.cargo/bin:/usr/local/bin:/usr/bin
+WorkingDirectory=%h/Projects/Bridge
+ExecStart=/usr/bin/env node dist/runtime/cli.js delivery start --foreground --apply --project %h/.config/bridge/project.json
+Restart=on-failure
+RestartSec=90
+TimeoutStopSec=45
+KillMode=control-group
+UMask=0077
+MemoryMax=10G
+CPUQuota=400%
+TasksMax=512
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -31,3 +31,10 @@ function matches(shape: Shape, raw: unknown): boolean {
     Object.hasOwn(raw, key) && matches(schema, (raw as Record<string, unknown>)[key]))
 }
 export const validRoleResult = (role: Role, raw: unknown): boolean => matches(schemas[role] as Shape, raw)
+
+export const findingSchema=obj({
+  id:str,severity:oneOf('P0','P1','P2','P3'),blocking:{type:'boolean'},path:str,symbol:str,title:str,evidence:str,
+  expected:str,actual:str,reproduction:str,verification:str,
+})
+export const internalSchema=obj({schemaVersion:{type:'integer',enum:[1]},verdict:oneOf('APPROVE','REQUEST_CHANGES','BLOCKED'),
+  findings:list(findingSchema),verified:strings,limitations:strings,residualRisks:strings})

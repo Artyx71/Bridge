@@ -1,0 +1,57 @@
+name: Bridge verification
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 26
+      - run: sudo apt-get update -qq && sudo apt-get install -y bubblewrap zip unzip
+      - run: npm ci && npm run build
+      - name: Synthetic delivery and integrity checks
+        env:
+          BRIDGE_TEST_EVIDENCE: ${{ runner.temp }}/pilot
+        run: |
+          mkdir "$BRIDGE_TEST_EVIDENCE"
+          node --test tests/{ci,delivery,loop}.test.ts | tee "$BRIDGE_TEST_EVIDENCE/results.txt"
+        shell: bash
+      - name: Exercise dashboard on the synthetic SQLite fixture
+        env:
+          BRIDGE_BROWSER_EVIDENCE: ${{ runner.temp }}/browser
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: |
+          mkdir "$BRIDGE_BROWSER_EVIDENCE"
+          npx playwright install ffmpeg
+          node --test --test-name-pattern='matrix via' tests/browser.e2e.ts | tee "$BRIDGE_BROWSER_EVIDENCE/browser.txt"
+        shell: bash
+      - name: Bind synthetic evidence to PR revision
+        env:
+          PR: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          out="$RUNNER_TEMP/public"
+          mkdir "$out"
+          git archive -o "$out/source.zip" HEAD src web tests schemas profiles docs package.json package-lock.json README.md AGENTS.md
+          git diff --binary "$BASE_SHA...$HEAD_SHA" > "$out/changes.patch"
+          cd "$RUNNER_TEMP/pilot"
+          cp results.txt pilot.json verification-plan.json review.zip first.zip review.json changes.json "$out/"
+          cp "$RUNNER_TEMP"/browser/{390.png,1440.png,journey.webm,browser.txt} "$out/"
+          cd "$out"
+          jq -n '{schemaVersion:1,repository:env.GITHUB_REPOSITORY,pr:(env.PR|tonumber),headSha:env.HEAD_SHA,baseSha:env.BASE_SHA,testedSha:env.GITHUB_SHA,runId:(env.GITHUB_RUN_ID|tonumber),runAttempt:(env.GITHUB_RUN_ATTEMPT|tonumber),workflowPath:".github/workflows/verification.yml"}' > manifest.json
+          sha256sum * > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Bridge_Verification_Review_v2_${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/public
+          if-no-files-found: error
+          retention-days: 14
