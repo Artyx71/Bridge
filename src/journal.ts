@@ -44,6 +44,7 @@ export interface Job {
   failures?: number
   operation?: string
   resume?: Phase
+  evidence?:ReturnType<typeof import('./probes.ts').evidence>
   ciDetails?: unknown
   artifact?:import('./ci.ts').ArtifactProof
   diagnostics?:ReturnType<typeof import('./ci.ts').diagnose>[]

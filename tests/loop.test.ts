@@ -64,11 +64,27 @@ class Agent extends Guardian {
     }
   }
 }
-function setup(t: TestContext, count = 1) {
+function setup(t: TestContext, count = 1, pilot = '') {
   const f = projectFixture({ goal: 'unrelated' })
   t.after(f.remove)
   const { store: s, repo, temp } = f
   const p = profile('profiles/eirona.example.json', repo)
+  delete p.ciArtifact
+  delete p.verification
+  if(pilot){
+    writeFileSync(join(repo,'behavior.test.mjs'),`
+import {test} from "node:test"
+import assert from "node:assert/strict"
+import {readFileSync,existsSync} from "node:fs"
+test("output",()=>{${pilot==='valid'?'assert.equal(existsSync("file0.txt") && /^revision [12]$/.test(readFileSync("file0.txt","utf8").trim()),true,"expected output")':pilot}})
+`)
+    git(repo,['add','behavior.test.mjs'])
+    git(repo,['commit','-qm','Specify output behavior'])
+    p.verification={risk:'critical',kind:'CLI',invariants:['One revision'],probes:{1:[
+      {expected:'file',adapter:'filesystem',name:'output',test:'behavior.test.mjs',red:'expected output',
+        mutation:{path:'file0.txt',from:'revision',to:'broken'}}
+    ]}}
+  }
   p.repository = 'example/demo'
   const {publicKey,privateKey}=generateKeyPairSync('ed25519')
   p.reviewer={mode:'authenticated',id:'fixture',publicKey:publicKey.export({format:'pem',type:'spki'}).toString()}
@@ -82,7 +98,7 @@ function setup(t: TestContext, count = 1) {
   const remote = join(temp, 'remote.git')
   git(repo, ['init', '-q', '--bare', remote])
   const plan: Plan = {
-    base: f.run.base,
+    base: git(repo,["rev-parse","HEAD"]),
     revision: 'a',
     scanned: new Date().toISOString(),
     accepted: [],
@@ -225,9 +241,11 @@ test('A/E/F · serial jobs, verified queue and invalidation on manual merge', as
   assert.equal(f.list()[3].phase, 'external_review_pending', f.list()[3].reason)
 })
 test('B · rework commits to same branch with new artifact and approval', async (t) => {
-  const f = setup(t)
+  const f = setup(t,1,'valid')
   await f.run()
   const first = f.list()[0]
+  assert.equal(first.phase,'external_review_pending',first.reason)
+  assert.equal(f.s.db.prepare('select count(*) n from verification_events').get()?.n,3)
   f.respond(first, true)
   await f.run()
   await f.run()
@@ -352,4 +370,20 @@ test('C · changing acceptance invalidates proof and stable IDs survive unrelate
   assert.deepEqual(verificationPlan(f.p,f.plan,i).acceptanceCriteria[0],v.acceptanceCriteria[0])
   await f.run()
   assert.equal(f.list()[0].phase,'blocked')
+})
+for(const code of ['assert.fail("expected output")','throw Error("missing dependency")','assert.ok(true)']){
+  test('D · invalid RED prevents development '+code,async t=>{
+    const f=setup(t,1,code)
+    await f.run()
+    assert.equal(f.agent.writes,0)
+    assert.equal(f.list()[0].phase,'blocked')
+  })
+}
+test('E · GREEN requires one observed assertion target, no skip, no zero tests',async()=>{
+  const {accepted}=await import('../src/probes.ts')
+  const s={name:'output'} as Parameters<typeof accepted>[0]
+  const good=JSON.stringify({name:'output',type:'test:pass',skip:false})
+  assert.ok(accepted(s,'green',0,good))
+  for(const output of ['',good+'\n'+good,good.replace('false','true'),good.replace('output','other')])
+    assert.ok(!accepted(s,'green',0,output))
 })

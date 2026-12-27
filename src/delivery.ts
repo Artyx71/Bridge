@@ -1,3 +1,4 @@
+import { evidence } from './probes.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtempSync,rmSync } from 'node:fs'
@@ -118,6 +119,8 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
   const verification=verificationPlan(p,plan,i)
   if(!validPlan(verification)||JSON.stringify(verification)!==JSON.stringify(JSON.parse(j.packet).verification))
     return block(s,j,'Incomplete or changed verification plan')
+  if((!io.fixture||p.verification)&&verification.scenarios.some(x=>x.test==='unmapped'||(!x.red&&!x.exception)))
+    return block(s,j,'Missing trusted behavior test or sensitivity policy')
   if(verification.manualDecisions.length)return block(s,j,'Manual acceptance required')
   if (j.phase === 'implementing') {
     const r = resources(s, p)
@@ -188,6 +191,7 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
     j.head = run.finalCommit
     j.tree = run.finalTree
     j.files = git(run.repo, ['diff', '--no-renames', '--name-only', j.base, j.head!]).split('\n')
+    j.evidence=evidence(s,run,verification)
     proof(run, j)
     j.ci = undefined
     j.operation = 'publish:' + j.head
@@ -195,6 +199,7 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
   }
   if (stopped()) return
   const run = s.get(j.runId)
+  if(JSON.stringify(evidence(s,run,verification))!==JSON.stringify(j.evidence))return block(s,j,'Changed proof')
   proof(run, j)
   if (j.phase === 'publishing') {
     if (!io.fixture) {
@@ -283,6 +288,8 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
       return save('implementing', 'External rework ' + j.iteration)
     }
   }
+  if(j.phase==='ready_for_human'&&JSON.stringify(authenticatedReview(io.transport,p,j))!==JSON.stringify(j.response))
+    return block(s,j,'Reviewer evidence changed')
   if (validate(j.response, p, j).verdict !== 'APPROVE') return block(s, j, 'Missing external approval')
   j.verifiedAt = stamp()
   save('ready_for_human', 'Current CI, archive and approval verified')
@@ -358,7 +365,9 @@ export function queue(s: Store, p: Profile, plan: Plan, publisher=github(p)) {
     )
     .filter((j) => {
       try {
-        proof(s.get(j.runId), j)
+        const run=s.get(j.runId)
+        if(JSON.stringify(evidence(s,run,JSON.parse(j.packet).verification))!==JSON.stringify(j.evidence))return false
+        proof(run, j)
         const now=publisher.inspect(j)
         if((p.ciArtifact&&!now.artifact)||JSON.stringify(now.artifact)!==JSON.stringify(j.artifact)||!now.open||now.merged||!now.clear||now.number!==j.pr||now.branch!==j.branch||now.head!==j.head||now.base!==j.base||
           now.ci!=='success'||!now.runId||now.runId!==j.ci||JSON.stringify(now.details)!==JSON.stringify(j.ciDetails))return false
