@@ -95,6 +95,7 @@ function processFailure(diagnostic: string): { reason: string; kind: FailureKind
   if (/read-only file system|permission denied|not permitted|sandbox|bubblewrap|failed to initialize|no such file|ENOENT|unexpected argument|error:.*config/i.test(diagnostic)) {
     return { kind: 'environment', reason: 'Codex не удалось запустить в этом окружении. Проверьте совместимость CLI, файловые права и доступность sandbox.' };
   }
+  if (/\b429\b|rate limit|usage limit|quota exceeded/i.test(diagnostic)) return {kind:'environment', reason:'Codex rate limit'};
   if (/\b429\b|\b50[0234]\b|rate limit|stream disconnected|connection|transport|network|timed? out|reconnect/i.test(diagnostic)) {
     return { kind: 'transient', reason: 'Временный сбой соединения или сервиса Codex.' };
   }

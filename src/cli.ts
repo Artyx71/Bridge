@@ -234,6 +234,7 @@ async function main() {
       const end = () => process.exit(130)
       process.on('SIGINT', end)
       process.on('SIGTERM', end)
+      if (store.get(runId).delivery) throw Error('Use delivery controls')
       changeByUser(store, runId, { action: 'resume' })
       await new Runner(store, guardian()).start(runId, true)
       const run = store.get(runId)

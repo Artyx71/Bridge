@@ -9,7 +9,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Command, Passport, Run } from './domain.ts'
 import { durableWrite, redact } from './safety.ts'
 
-type Workspace = Pick<Run, 'id' | 'repo' | 'dir' | 'worktree' | 'branch' | 'base' | 'finalCommit'>
+type Workspace = Pick<Run, 'id' | 'repo' | 'dir' | 'worktree' | 'branch' | 'base' | 'finalCommit' | 'delivery'>
 const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
@@ -388,9 +388,34 @@ export function finalize(run: Workspace, tree: string): string {
     if (run.finalCommit) throw new Error('Ветка была возвращена к исходному коммиту извне.')
     if (git(run.repo, ['rev-parse', `${run.base}^{tree}`]) === tree) throw new Error('Нет изменений для итогового коммита.')
     verifyNoIntroducedCredentials(run, tree)
+    if(run.delivery) {
+      const {scope,forbidden}=run.delivery
+      const paths=gitBytes(run.repo,['diff','--no-renames','--name-only','-z',head,tree]).toString().split('\0').filter(Boolean)
+      for(const path of paths) {
+        if(!scope.some(x=>path===x||x.endsWith('/')&&path.startsWith(x))||forbidden.some(x=>path.startsWith(x))||
+          /(^|\/)(?:\.|AGENTS\.md|node_modules|target|dist)|(?:snapshot|baseline|\.snap$|lock\.)/i.test(path)) throw Error('Out of scope: '+path)
+      }
+      const patch=snapshotDiff(run,tree)
+      if(patch.length>1000000||/^\+.*(?:\.skip\b|\.only\b|#\[ignore|@ts-ignore|eslint-disable)|^-[^-].*(?:assert|expect\()/mi.test(patch)) throw Error('Test protection requires review')
+    }
+    if(run.delivery?.hooks){
+      const hook=git(run.worktree,['rev-parse','--path-format=absolute','--git-path','hooks/pre-commit'])
+      if(realpathSync(hook)!==join(run.worktree,'.githooks/pre-commit')||!regular(hook)||
+        git(run.worktree,['hash-object',hook])!==git(run.repo,['rev-parse',head+':.githooks/pre-commit']))throw Error('Untrusted hook')
+      accessSync(hook,constants.X_OK)
+      const staged=git(run.worktree,['write-tree'])
+      if(staged!==tree && staged!==git(run.repo,['rev-parse',head+'^{tree}']))throw Error('Unexpected index')
+      git(run.worktree,['read-tree',tree])
+      git(run.worktree,['diff','--cached','--check'])
+      if(git(run.worktree,['write-tree'])!==tree)throw Error('Staged mismatch')
+      git(run.worktree,['commit','-m',subject,'-m',marker])
+      commit=git(run.worktree,['rev-parse','HEAD'])
+      if(capture(run)!==tree)throw Error('Hook changed snapshot, repeat QA')
+    } else {
     verifyCommitPolicy(run.worktree)
     commit = git(run.worktree, ['commit-tree', tree, '-p', run.base, '-m', subject, '-m', marker])
     git(run.worktree, ['update-ref', '--no-deref', ref, commit, head])
+  }
   }
   const [parent, actualTree, title, , trailer] = git(run.repo, ['show', '-s', '--format=%P%n%T%n%B', commit]).split('\n')
   if (parent !== run.base || actualTree !== tree || title !== subject || trailer !== marker ||

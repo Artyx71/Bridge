@@ -39,3 +39,26 @@ test('explicit opt-in cannot override dependencies, occupation, human gates or s
   assert.ok(cycle.every(i=>i.reasons.includes('cycle')))
   assert.ok(evaluate(p,[item],[{number:8,state:'open',head:{ref:'x',sha:'x'},title:'other',body:'',merged_at:null,files:['apps/web/a']}],[])[0].reasons.includes('overlap #8'))
 })
+
+import { projectFixture } from './test-project.ts'
+import { capture,ensureWorktree,finalize,git } from '../src/workspace.ts'
+import { mkdirSync,writeFileSync } from 'node:fs'
+test('delivery commit executes pinned hook and rejects other files',t=>{
+  const f=projectFixture({goal:'hook'})
+  t.after(f.remove)
+  const {run,repo}=f
+  mkdirSync(join(repo,'.githooks'))
+  writeFileSync(join(repo,'.githooks/pre-commit'),'#!/bin/sh\necho checked >&2\ngit diff --cached --check\n',{mode:0o755})
+  git(repo,['config','core.hooksPath','.githooks'])
+  git(repo,['add','.githooks'])
+  git(repo,['commit','-qm','trusted'])
+  run.base=git(repo,['rev-parse','HEAD'])
+  run.delivery={repository:'a/b',issue:1,hooks:true,forbidden:[],scope:['result.txt'],maxAttempts:9,calls:9}
+  ensureWorktree(run)
+  writeFileSync(join(run.worktree,'wrong'),'bad')
+  assert.throws(()=>finalize(run,capture(run)),/scope/)
+  rmSync(join(run.worktree,'wrong'))
+  writeFileSync(join(run.worktree,'result.txt'),'ok\n')
+  const tree=capture(run)
+  assert.equal(git(repo,['rev-parse',finalize(run,tree)+'^{tree}']),tree)
+})

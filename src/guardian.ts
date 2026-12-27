@@ -5,6 +5,8 @@ import { homedir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { codexJob, parseCodex, redact as redactCodex } from './codex.ts'
+import { Ajv } from 'ajv'
+import { internalSchema } from './agent-schema.ts'
 import { roleSchema, validRoleResult } from './agents.ts'
 import type { Attempt, CheckResult, Command, Outcome, Run } from './domain.ts'
 import { durableWrite, publicError, redact } from './safety.ts'
@@ -227,7 +229,9 @@ async function verifiedChecks(job: Job, artifacts: string, stop: () => boolean, 
     for (const [i, command] of [...run.setup, ...checks].entries()) {
       if (stop()) break
       const log = `check-${i + 1}.txt`
-      const out = await captureProcess(sandboxCommand(command.argv, checkout, artifacts, temp), checkout, '',
+      const started=Date.now()
+      const argv=run.delivery ? ['bwrap','--unshare-all','--die-with-parent','--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib','/lib64','--dev','/dev','--proc','/proc','--bind',checkout,checkout,'--bind',artifacts,artifacts,'--bind',temp,temp,'--chdir',checkout,'--',...command.argv] : sandboxCommand(command.argv, checkout, artifacts, temp)
+      const out = await captureProcess(argv, checkout, '',
         Math.max(100, remaining()), stop, checkEnv(artifacts, checkout, temp))
       await cleanGroup()
       let integrityError = /(?:bwrap:|bubblewrap:).*(?:denied|permitted|failed|not found|no such file)/i.test(out.stderr) ? 'Не запустилась изоляция команды проверки'
@@ -241,7 +245,11 @@ async function verifiedChecks(job: Job, artifacts: string, stop: () => boolean, 
         out.stdout.slice(-100_000), out.stderr,
       ].join('\n'))))
       const status = out.timeout ? 'timeout' : out.failed || out.code === null || integrityError ? 'error' : out.code !== 0 ? 'fail' : 'pass'
-      result.push({ ...command, exitCode: out.code, status, artifact: log })
+      const count=out.stdout.match(/(?:^|\n)(?:ℹ |# )?tests (\d+)\b|test result: .*? (\d+) passed/m)
+      const tests=count?Number(count[1]??count[2]):undefined
+      if(run.delivery && (tests===0||/no tests (?:found|collected)/i.test(out.stdout+out.stderr)))integrityError='Empty test run'
+      result.push({ ...command, tests, durationMs:Date.now()-started, exitCode: out.code, status:integrityError?'error':status, artifact: log })
+      if(integrityError)break
       if (status !== 'pass') break
     }
   } finally {
@@ -296,7 +304,8 @@ async function worker(jobPath: string): Promise<void> {
     }
     else if (remaining() <= 0) outcome = { ok: false, kind: 'timeout', reason: 'Истёк лимит времени попытки', checks }
     else {
-      durableWrite(schemaPath, JSON.stringify(roleSchema(attempt.role)))
+      const independent=run.delivery && attempt.role==='reviewer' && run.mode!=='fixture'
+      durableWrite(schemaPath, JSON.stringify(independent?internalSchema:roleSchema(attempt.role)))
       const evidence = checks.length ? '\n\nФактические результаты рантайма:\n' + JSON.stringify(checks.map(c => ({
         label: c.label, status: c.status, exitCode: c.exitCode, excerpt: readFileSync(join(artifacts, c.artifact), 'utf8').slice(-6500),
       }))) : ''
@@ -331,7 +340,15 @@ async function worker(jobPath: string): Promise<void> {
       await cleanGroup()
       const final = existsSync(outputPath) && statSync(outputPath).size <= 512_000 ? readFileSync(outputPath, 'utf8') : ''
       const parsed = parseCodex(out.stdout, final, out.code, out.stderr)
-      const metadata = { checks, session: parsed.session, actions: parsed.actions.map(({ command, exitCode }) => ({ command, exitCode })) }
+      const review=independent ? parsed.value : undefined
+      if(independent && new Ajv().validate(internalSchema,review)){
+        const v=review as {verdict:string;findings:{blocking:boolean}[];verified:string[]}
+        const blocking=v.findings.some(f=>f.blocking)
+        if(v.verdict==='BLOCKED'||(v.verdict==='REQUEST_CHANGES')===blocking)
+          parsed.value={verdict:v.verdict==='BLOCKED'?'blocked':blocking?'fail':'pass',summary:v.verdict,
+            findings:v.findings.map(f=>JSON.stringify(f)),evidence:v.verified}
+      } else if(independent) parsed.value=undefined
+      const metadata = { checks, review:review && sanitized(review), session: parsed.session, actions: parsed.actions.map(({ command, exitCode }) => ({ command, exitCode })) }
       if (out.timeout) outcome = { ...metadata, ok: false, kind: 'timeout', reason: 'Истёк лимит времени попытки' }
       else if (stop()) outcome = { ...metadata, ok: false, kind: 'interrupted', reason: 'Рантайм остановлен во время работы Codex' }
       else if (out.failed || /^bwrap:/m.test(out.stderr)) outcome = { ...metadata, ok: false, kind: 'environment', reason: 'Не запустился исполняемый файл Codex' }
