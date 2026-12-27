@@ -28,6 +28,10 @@ if (attempt.role === 'pm') {
   if (scenario.includes('падение писателя') && isFirst) await sleep(60000)
   value = { status: 'changed', summary: 'Файл записан', remaining: [], doubts: [], backlog: [],
     decision: { question: '', options: [], recommendation: '', evidence: [] } }
+} else if (run.delivery && run.checks[0]?.argv[0]==='grep' && ['qa','reviewer'].includes(attempt.role)){
+  const content=readFileSync('file0.txt','utf8')
+  if(!/^revision [12]\n$/.test(content))process.exit(10)
+  value={...verdict,summary:'Synthetic '+attempt.role,evidence:['file0.txt contained '+content.trim()]}
 } else if (attempt.role === 'reviewer') {
   if (scenario.includes('падение проверки') && attempt.taskId === 'write' && isFirst) {
     writeFileSync(join(run.dir, 'review-started'), attempt.id)

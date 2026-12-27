@@ -1,3 +1,5 @@
+import {execFileSync} from 'node:child_process'
+import {leaseCommand} from '../src/guardian.ts'
 import { generateKeyPairSync,sign } from 'node:crypto'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
@@ -22,7 +24,17 @@ import { queue, tick } from '../src/delivery.ts'
 
 class Agent extends Guardian {
   writes = 0
-  override async execute(r: Run, a: Attempt): Promise<Outcome> {
+  override async execute(r: Run, a: Attempt,input:Parameters<Guardian['execute']>[2]): Promise<Outcome> {
+    if((a.role==='qa'||a.role==='reviewer')&&r.checks[0].argv[0]==='grep'){
+      const worker=`
+        import {Guardian} from './src/guardian.ts'
+        import {readFileSync} from 'node:fs'
+        const outcome=await new Guardian().execute(...JSON.parse(readFileSync(0,'utf8')))
+        process.stdout.write(JSON.stringify(outcome))
+      `
+      return JSON.parse(execFileSync('sh',['-c',leaseCommand,'test',join(r.dir,'checks.lock'),process.execPath,
+        '--input-type=module','-e',worker],{encoding:'utf8',timeout:30000,input:JSON.stringify([r,a,input])}))
+    }
     const ok = (value: unknown) => ({ ok: true, value })
     if (a.role === 'pm') return ok({ result: 'file', criteria: ['test'], deliverables: ['file'], gates: [] })
     if (a.role === 'orchestrator')
@@ -113,7 +125,7 @@ test("output",()=>{${pilot}})
           body: '- [ ] file',
           title: 'Example',
           scope: ['file' + n + '.txt'],
-          checks: [['true']],
+          checks: pilot?[['grep','-Ex','revision [12]','file0.txt']]:[['true']],
           eligible: true,
           reasons: [],
           deps: [],
@@ -246,6 +258,7 @@ test('B · rework commits to same branch with new artifact and approval', async 
   await f.run()
   const first = f.list()[0]
   assert.equal(first.phase,'external_review_pending',first.reason)
+  assert.ok(f.s.get(first.runId).attempts.filter(a=>['qa','reviewer'].includes(a.role)).every(a=>a.outcome?.session))
   assert.equal(f.s.db.prepare('select count(*) n from verification_events').get()?.n,3)
   assert.deepEqual(JSON.parse(first.evidence![1].diagnostics[0]),{cli:0,http:[200,200],before:0,after:1})
   f.respond(first, true)

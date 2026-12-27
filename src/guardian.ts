@@ -198,7 +198,8 @@ async function verifiedChecks(job: Job, artifacts: string, stop: () => boolean, 
   const prior = run.attempts.findLast(a => a.role === 'qa' && a.id !== attempt.id && a.tree === attempt.tree && (a.checkRevision ?? 0) === (attempt.checkRevision ?? 0) &&
     a.outcome?.checks?.length === expected.length && a.outcome.checks.every((c, i) =>
       c.status === 'pass' && c.exitCode === 0 && c.label === expected[i].label && JSON.stringify(c.argv) === JSON.stringify(expected[i].argv)))
-  if (prior?.outcome) {
+  // Delivery commands can depend on host tooling beyond the snapshot. Only the pinned probes have a reusable identity.
+  if (!run.delivery && prior?.outcome) {
     try {
       const files = (prior.outcome.artifacts ?? []).filter(name => name !== 'qa-commands.txt')
       const cached = new Map(files.map(name => [name, readArtifact(run, prior.id, name)]))
