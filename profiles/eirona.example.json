@@ -13,6 +13,6 @@
   "transport":{"provider":"rclone","root":"drive:EIRONA-Automation","trusted":false},
   "resources":{"activeDevelopmentJobs":1,"lightweightReviewJobs":1,"heavyBuildJobs":1,"postgresSuites":1,"visualSuites":1,"maxOpenPullRequests":3,"minRamMiB":3072,"minDiskMiB":5120},
   "budget":{"maxExternalReworkIterations":3,"maxInternalReworkIterations":3,"maxCalls":40,"reserve":20,"requireKnownWeekly":true,"maxAttempts":24,"timeoutMs":900000},
-  "policy":{"autoMerge":false,"autoDeploy":false,"allowProductionWrites":false,"allowPublication":false,"allowRoadmapMutation":false,"allowPermissionChanges":false,"allowHumanApprovalImpersonation":false},
+  "policy":{"autoMerge":false,"autoDeploy":false,"allowProductionWrites":false,"allowPublication":false,"allowTransportTest":false,"allowRoadmapMutation":false,"allowPermissionChanges":false,"allowHumanApprovalImpersonation":false},
   "notifications":"dashboard"
 }

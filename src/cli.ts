@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { delivery } from './delivery-cli.ts'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -20,6 +21,8 @@ import type { Project } from './domain.ts'
 const cliFile = fileURLToPath(import.meta.url)
 const defaultHome = join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'autopilot-tracker')
 const usage = `Локальный Autopilot
+  delivery init|doctor|scan|plan|simulate|start|pause|resume|status|queue|review|reconcile|artifacts|retry|handshake|stop
+    [--project JSON] [--repo ПАПКА] [--issue N] [--once] [--foreground] [--dry-run | --apply] [--json]
   init --repo ПАПКА [--probe] [--model standard=ИМЯ] [--check '["npm","run","check"]']
   run --repo ПАПКА "Цель" | --spec ФАЙЛ
       [--gate "Этап"] [--final-approval "Финал"] [--model профиль=ИМЯ]
@@ -34,6 +37,7 @@ const usage = `Локальный Autopilot
 Все команды принимают --home ПАПКА --port ЧИСЛО. По умолчанию порт 4583.
 `
 const options = {
+  project:{type:'string'}, issue:{type:'string'}, once:{type:'boolean'}, apply:{type:'boolean'}, 'dry-run':{type:'boolean'},json:{type:'boolean'},
   home: { type: 'string' }, port: { type: 'string' }, repo: { type: 'string' }, spec: { type: 'string' },
   model: { type: 'string', multiple: true }, check: { type: 'string', multiple: true }, setup: { type: 'string', multiple: true },
   gate: { type: 'string', multiple: true }, 'final-approval': { type: 'string' }, timeout: { type: 'string' },
@@ -63,7 +67,7 @@ async function request(origin: string, path: string, body?: unknown) {
   return data
 }
 function withLease(home: string, args: string[], detached: boolean, log?: number) {
-  return spawn('sh', ['-c', leaseCommand, 'autopilot-lease', join(home, 'runtime.lock'),
+  return spawn('sh', ['-c', leaseCommand, 'autopilot-lease', join(home, args[0]==='_delivery'?'delivery.lock':'runtime.lock'),
     process.execPath, '--disable-warning=ExperimentalWarning', cliFile, ...args], {
     stdio: detached ? ['ignore', log ?? 'ignore', log ?? 'ignore'] : 'inherit', detached,
   })
@@ -138,6 +142,7 @@ async function main() {
   const app = () => ensureDaemon(home, port, instance)
   const inside = (args2: string[]) => new Promise<number>(resolveResult => {
     const child = withLease(home, args2, false)
+    if(args2[0]==='_delivery')for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>child.kill(signal))
     child.on('error', err => { console.error(publicError(err)); resolveResult(1) })
     child.on('exit', code => {
       if (code === 73) console.error('Рантайм или дочерний процесс всё ещё удерживает блокировку. Повторный запуск не начат.')
@@ -147,6 +152,10 @@ async function main() {
   const id = (value?: string) => {
     if (!value || !idPattern.test(value)) throw new Error('Укажите ID запуска из status')
     return value
+  }
+  if(command==='delivery' && ['start','reconcile','retry','handshake'].includes(args[0])){
+    process.exitCode=await inside(['_delivery',...process.argv.slice(2).filter((x,i)=>i!==process.argv.slice(2).indexOf('delivery'))])
+    return
   }
   if (command === 'open') { await app(); showBoard(args[0] && id(args[0])); return }
   if (command === 'serve') { process.exitCode = await inside(['_serve', '--home', home, '--port', String(port)]); return }
@@ -169,7 +178,10 @@ async function main() {
     return
   }
   try {
-    if (command === 'init') {
+    if(command==='delivery'||command==='_delivery'){
+      if(command==='_delivery'&&process.env.AUTOPILOT_WRITER_LEASE!=='1')throw Error('Missing delivery lease')
+      print(await delivery(store,args[0]??'status',v))
+    } else if (command === 'init') {
       const passport = inspectProject(resolve(v.repo ?? process.cwd()))
       const previous = store.project(passport.root)
       const localDefault = configuredDefaultModel()

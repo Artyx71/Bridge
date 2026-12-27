@@ -1,3 +1,4 @@
+import { Delivery } from './delivery.tsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Run, Task, Attempt, Decision, Verdict } from '../src/domain.ts';
@@ -552,7 +553,7 @@ function App() {
   const current = detail?.run.id === selected ? detail : null;
   return <>
     <header className="topbar"><div className="shell">
-      <div className="brand"><span className="brand-mark"><Icon name="pilot" size={20} /></span>Автопилот</div>
+      <div className="brand"><span className="brand-mark"><Icon name="pilot" size={20} /></span>Автопилот</div><a href="/?delivery=1">Delivery</a>
       <span className="connection"><span className={`connection-dot${connection === 'online' ? '' : ' offline'}`} />{connection === 'online' ? 'Локальное подключение' : connection === 'offline' ? 'Нет подключения' : 'Подключение…'}</span>
     </div></header>
     <main className="shell">
@@ -568,4 +569,4 @@ function App() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Не найден контейнер приложения.');
-createRoot(root).render(<App />);
+createRoot(root).render(new URLSearchParams(location.search).has('delivery') ? <Delivery /> : <App />);

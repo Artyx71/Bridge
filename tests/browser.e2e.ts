@@ -246,3 +246,23 @@ test('На узком экране техническая ошибка и отк
     assert.equal(state.notes.at(-1)?.kind, 'rework')
   } finally { await browser.close() }
 })
+
+test('Delivery shows blocked state, pause persists and no merge action exists',async t=>{
+  const {f,origin,start,health}=await openFixtureServer(t,{goal:'delivery'})
+  const {snapshot,paused}=await import('../src/journal.ts')
+  snapshot(f.store,'example/demo',{base:'a'.repeat(40),scanned:new Date().toISOString(),items:[],open:[]})
+  start()
+  await health()
+  const browser=await launchBrowser()
+  try{
+    const page=await browser.newPage({viewport:{width:390,height:844}})
+    page.setDefaultTimeout(5000)
+    await page.goto(origin+'/?delivery=1')
+    await page.getByText(/EXTERNAL_REVIEW_NOT_VERIFIED/).waitFor()
+    await page.getByRole('button',{name:'Пауза проекта'}).click()
+    await page.getByRole('button',{name:'Продолжить проект'}).waitFor()
+    assert.ok(paused(f.store,'example/demo'))
+    assert.equal(await page.getByRole('button',{name:/merge/i}).count(),0)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  }finally{await browser.close()}
+})

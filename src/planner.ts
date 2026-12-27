@@ -24,7 +24,7 @@ export function profile(path:string,repo?:string):Profile {
   if(!/^[\w-]+\/[\w.-]+$/.test(p.repository)||!/^\w[\w.-]*$/.test(p.defaultBranch)||!/^\w+$/.test(p.keyPrefix)
     || !/^[a-z]+$/.test(p.branchPrefix)||!['isolated','registered-slot'].includes(p.adapter)||!['hooks','tree'].includes(p.commit)
     || !['local','rclone'].includes(p.transport.provider)||!p.validation.length||!p.requiredChecks.length
-    || Object.entries(p.policy).some(([k,v])=>typeof v!=='boolean'||(v&&!['allowProductionWrites','allowPublication'].includes(k)))
+    || Object.entries(p.policy).some(([k,v])=>typeof v!=='boolean'||(v&&!['allowProductionWrites','allowPublication','allowTransportTest'].includes(k)))
     || [...Object.values(p.resources),...Object.values(p.budget).filter(x=>typeof x!=='boolean')].some(x=>!Number.isSafeInteger(x)||x<0)
     || !Number.isSafeInteger(p.budget.maxCalls-p.budget.reserve)||typeof p.budget.requireKnownWeekly!=='boolean'
     || ![0,2].includes(p.trustedRange.length)||[...p.approved,...p.trustedRange,...p.excluded].some(n=>!Number.isSafeInteger(n)||n<1)) throw Error('Invalid profile')
