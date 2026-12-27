@@ -266,3 +266,47 @@ test('Delivery shows blocked state, pause persists and no merge action exists',a
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   }finally{await browser.close()}
 })
+
+test('Delivery criterion matrix via keyboard at 1440 and 390',async t=>{
+  const {f,origin,start,health}=await openFixtureServer(t,{goal:'verification'})
+  const {snapshot,checkpoint}=await import('../src/journal.ts')
+  const {readFileSync}=await import('node:fs')
+  const dir=process.env.BRIDGE_BROWSER_EVIDENCE
+  const job=dir?JSON.parse(readFileSync(join(dir,'../pilot/pilot.json'),'utf8')):{
+    repository:'example/demo',issue:1,key:'T-000',runId:f.run.id,base:f.run.base,iteration:1,
+    packet:JSON.stringify({verification:{acceptanceCriteria:[{id:'AC-1',expected:'file'}],scenarios:[{name:'output'}],requiredChecks:[['true']]}})
+  }
+  snapshot(f.store,job.repository,{base:job.base,scanned:new Date().toISOString(),items:[],open:[]})
+  checkpoint(f.store,job,'implementing','Synthetic demonstration')
+  checkpoint(f.store,job,'blocked','Учебный пример · ожидается проверка владельца')
+  start()
+  await health()
+  const browser=await launchBrowser()
+  try{
+    const context=await browser.newContext({viewport:{width:1440,height:940},recordVideo:dir?{dir,size:{width:1440,height:940}}:undefined})
+    const page=await context.newPage()
+    page.setDefaultTimeout(4000)
+    await page.goto(origin+'/?delivery=1')
+    const summary=page.locator('summary').filter({hasText:'T-000'})
+    if(dir)await sleep(700)
+    await summary.focus()
+    await page.keyboard.press('Enter')
+    const matrix=page.getByRole('table',{name:'Критерии приёмки'})
+    await matrix.getByText('output',{exact:true}).waitFor()
+    if(dir)await matrix.getByText('verified',{exact:true}).waitFor()
+    else await matrix.getByText('missing',{exact:true}).waitFor()
+    for(const width of [1440,390]){
+      await page.setViewportSize({width,height:940})
+      await matrix.scrollIntoViewIfNeeded()
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(dir)await sleep(1400)
+      if(dir)await page.screenshot({path:join(dir,width+'.png'),fullPage:true})
+    }
+    await page.getByText('Журнал проверок',{exact:true}).click()
+    if(dir)await sleep(1200)
+    await page.reload()
+    await summary.waitFor()
+    await context.close()
+    if(dir)await page.video()!.saveAs(join(dir,'journey.webm'))
+  }finally{await browser.close()}
+})

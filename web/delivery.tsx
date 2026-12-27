@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import type { VerificationPlan } from '../src/verification.ts'
 import type { dashboard } from '../src/delivery-cli.ts'
 
 type Data = ReturnType<typeof dashboard>
@@ -72,7 +73,7 @@ export function Delivery() {
                 ['Можно начать', eligible],
                 ['Заблокировано', items.length - eligible],
                 ['Открытые PR', plan.open.length],
-                ['К слиянию', error ? '—' : ready.length],
+                ['В снимке очереди', error ? '—' : ready.length],
               ].map(([l, n]) => (
                 <div key={l} className="metric">
                   <div className="metric-value">{n}</div>
@@ -80,6 +81,24 @@ export function Delivery() {
                 </div>
               ))}
             </div>
+            {active.length>0&&<>
+                <h2>Задачи и ревью</h2>
+
+                {active.map((j) => (
+                  <details key={j.issue}>
+                    <summary>
+                      {j.key} · {j.phase}
+                      <small>{j.reason}</small>
+                    </summary>
+                    {control(j.issue, j.paused)} <a href={'/?run=' + j.runId}>Попытки и проверки</a>
+                    <Matrix job={j}/>
+                    <details><summary>Задание</summary><pre>{j.packet}</pre></details>
+                    <details><summary>История и замечания</summary>
+                    {audit.filter(a=>a.issue===j.issue).map((a,k)=><p key={k}>{String(a.at)} · {String(a.reason)}</p>)}
+                    <pre>{JSON.stringify({ ...j, packet: undefined,evidence:undefined }, null, 2)}</pre></details>
+                  </details>
+                ))}
+            </>}
             <div className="delivery-grid">
               <div>
                 <h2>Дорожная карта</h2>
@@ -131,7 +150,7 @@ export function Delivery() {
                   ))}
               </div>
               <aside>
-                <h2>Очередь ручного merge</h2>
+                <h2>Очередь ручного merge</h2><p>Снимок. Перед слиянием обновите через delivery queue.</p>
                 {error || !ready.length ? (
                   <p>Нет подтверждённых PR</p>
                 ) : (
@@ -162,19 +181,6 @@ export function Delivery() {
                     ))}
                   </>
                 )}
-                <h2>Задачи и ревью</h2>
-                {!active.length && <p>Bridge не запускал разработку</p>}
-                {active.map((j) => (
-                  <details key={j.issue}>
-                    <summary>
-                      {j.key} · {j.phase}
-                      <small>{j.reason}</small>
-                    </summary>
-                    {control(j.issue, j.paused)} <a href={'/?run=' + j.runId}>Попытки и проверки</a>
-                    <pre>{j.packet}</pre>
-                    <pre>{JSON.stringify({ ...j, packet: undefined }, null, 2)}</pre>
-                  </details>
-                ))}
                 <h2>Ресурсы и настройки</h2>
                 {settings && (
                   <>
@@ -206,4 +212,34 @@ export function Delivery() {
       })}
     </main>
   )
+}
+
+function Matrix({job:j}:{job:Data[number]['active'][number]}){
+  let plan:VerificationPlan|undefined
+  try{plan=JSON.parse(j.packet).verification}catch{return null}
+  if(!plan)return <p>План проверок отсутствует</p>
+  const events=j.evidence??[]
+  const last=events.at(-1)
+  return <>
+    <p>Issue #{j.issue} · PR {j.pr??'—'} · Итерация {j.iteration} · CI {j.ci??'—'} · Reviewer {j.reviewerId??'—'}</p>
+    <p>Base {j.base.slice(0,10)} · HEAD {j.head?.slice(0,10)??'—'} · Последний срез {last?.id.slice??'—'}</p>
+    <div className="matrix" tabIndex={0} role="region" aria-label="Прокрутка критериев">
+      <table>
+        <caption>Критерии приёмки</caption>
+        <thead><tr>{['Критерий','Ожидаемый результат','Тест','Доказательства','Статус'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+        <tbody>{plan.acceptanceCriteria.map((c,i)=>{
+          const rows=events.filter(e=>e.id.criterion===c.id)
+          const green=rows.find(e=>e.id.phase==='green'&&e.id.tree===j.tree)
+          return <tr key={c.id}>
+            <th scope="row">{c.id}</th><td data-label="Ожидаемый результат">{c.expected}</td><td data-label="Тест">{plan.scenarios[i]?.name}</td>
+            <td data-label="Доказательства">{rows.map(e=>e.id.phase.toUpperCase()).join(' → ')||'—'}</td>
+            <td data-label="Статус">{green?.status??(rows.length?'incomplete':'missing')}</td>
+          </tr>
+        })}</tbody>
+      </table>
+    </div>
+    <details><summary>Журнал проверок</summary>
+      <pre>{JSON.stringify({checks:plan.requiredChecks,events,artifact:j.artifact,ci:j.ciDetails},null,2)}</pre>
+    </details>
+  </>
 }
