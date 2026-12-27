@@ -36,7 +36,7 @@ export function inspectArtifact(p:Profile,j:Job,run:{id:number;run_attempt:numbe
   if(list.total_count!==list.artifacts.length||matching.length!==1)throw Error('Missing or ambiguous CI artifact')
   const meta=matching[0]
   if(!Number.isSafeInteger(meta.id)||meta.expired||meta.size_in_bytes>limit)throw Error('Invalid artifact')
-  const result=spawnSync('gh',['api','repos/'+p.repository+'/actions/artifacts/'+meta.id+'/zip'],{timeout:60000,maxBuffer:limit})
+  const result=spawnSync('gh',['api','--allow-escape-sequences','repos/'+p.repository+'/actions/artifacts/'+meta.id+'/zip'],{timeout:60000,maxBuffer:limit})
   if(result.status!==0)throw Error('Artifact download unavailable')
   return verifyArtifact(binding,policy.required,meta,result.stdout)
 }
