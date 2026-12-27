@@ -88,3 +88,37 @@ test('immutable transport, deterministic ZIP, no traversal, secrets or symlinks'
   assert.equal(build(),build())
   assert.throws(()=>archive(join(dir,'bad.zip'),{'a.txt':'Bearer abcdefghijklmnop'}))
 })
+
+import { readFileSync } from 'node:fs'
+import { validRequest,validResult,send,validate,receive,encode,RcloneReviewTransport,requestSchema,resultSchema } from '../src/review.ts'
+import { hash } from '../src/planner.ts'
+const json=(name:string)=>JSON.parse(readFileSync(name+'.json','utf8'))
+test('protocol examples match runtime schemas and fail closed on stale bindings',()=>{
+  assert.deepEqual(json('schemas/review-request'),requestSchema)
+  assert.deepEqual(json('schemas/review-result'),resultSchema)
+  const data=json('examples/review-result')
+  assert.ok(validRequest(json('examples/review-request')))
+  assert.ok(validResult(data))
+  const p=example()
+  p.transport.provider='local'
+  const j={request:data.reviewRequestId,repository:data.repository,issue:1,pr:2,iteration:1,base:data.baseSha,head:data.headSha,checksum:data.archiveSha256} as Job
+  assert.equal(validate(data,p,j).verdict,'APPROVE')
+  for(const delta of [{issue:2},{headSha:'e'.repeat(40)},{reviewIteration:2},{verdict:'pass'},{provider:'rclone'},{verdict:'REQUEST_CHANGES'}])assert.throws(()=>validate({...data,...delta},p,j))
+  assert.throws(()=>new RcloneReviewTransport('drive:../bad'))
+})
+test('READY is last and resumable, COMPLETE requires matching bytes',()=>{
+  const map=new Map<string,Buffer>()
+  let fail=true
+  const t={put(k:string,b:Buffer){if(fail&&k.endsWith('manifest.json'))throw Error('offline');map.set(k,b)},get:(k:string)=>map.get(k)}
+  const data={reviewRequestId:'x',archiveSha256:hash('ok')}
+  const run=()=>send(t,'x',Buffer.from('ok'),data)
+  assert.throws(run)
+  assert.equal(map.size,1)
+  fail=false
+  run();run()
+  assert.equal([...map.keys()].at(-1),'incoming/x/READY.json')
+  assert.throws(()=>send(t,'x',Buffer.of(1),data))
+  assert.equal(receive(t,'x','x'),undefined)
+  t.put('reviews/x/COMPLETE.json',encode({reviewRequestId:'x',reviewSha256:'bad'}))
+  assert.throws(()=>receive(t,'x','x'))
+})
