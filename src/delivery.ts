@@ -1,7 +1,7 @@
 import { evidence } from './probes.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mkdtempSync,rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, statfsSync } from 'node:fs'
 import { freemem } from 'node:os'
@@ -14,7 +14,7 @@ import { checkpoint, jobs, paused, snapshot, pause } from './journal.ts'
 import type { Job } from './journal.ts'
 import { hash, overlaps, scan } from './planner.ts'
 import type { Candidate, Plan, Profile } from './planner.ts'
-import { validPlan,verificationPlan } from './verification.ts'
+import { validPlan, verificationPlan } from './verification.ts'
 import { packet } from './packet.ts'
 import { branch, github } from './publication.ts'
 import type { Publisher } from './publication.ts'
@@ -58,7 +58,7 @@ function block(s: Store, j: Job, reason: string) {
   j.verifiedAt = undefined
   checkpoint(s, j, 'blocked', reason)
 }
-function observed(s: Store, j: Job, pub: Publisher,p:Profile) {
+function observed(s: Store, j: Job, pub: Publisher, p: Profile) {
   const r = pub.inspect(j)
   if (r.number !== j.pr || r.branch !== j.branch || r.head !== j.head) {
     block(s, j, 'Foreign HEAD or PR. Recheck ownership and repeat QA')
@@ -72,19 +72,27 @@ function observed(s: Store, j: Job, pub: Publisher,p:Profile) {
     block(s, j, 'Closed PR or stale base')
     return
   }
-  if(r.diagnosis){
-    j.diagnostics??=[]
-    if(!j.diagnostics.some(x=>x.fingerprint===r.diagnosis!.fingerprint))j.diagnostics.push(r.diagnosis)
-    return block(s,j,'CI '+r.diagnosis.category+' · reproduction required')
+  if (r.diagnosis) {
+    j.diagnostics ??= []
+    if (!j.diagnostics.some((x) => x.fingerprint === r.diagnosis!.fingerprint)) j.diagnostics.push(r.diagnosis)
+    return block(s, j, 'CI ' + r.diagnosis.category + ' · reproduction required')
   }
-  if(p.ciArtifact&&!r.artifact)r.ci='missing artifact'
-  if (!r.clear || !r.runId || r.ci !== 'success' || (j.ci && (j.ci !== r.runId||JSON.stringify(r.artifact)!==JSON.stringify(j.artifact)||JSON.stringify(r.details)!==JSON.stringify(j.ciDetails)))) {
+  if (p.ciArtifact && !r.artifact) r.ci = 'missing artifact'
+  if (
+    !r.clear ||
+    !r.runId ||
+    r.ci !== 'success' ||
+    (j.ci &&
+      (j.ci !== r.runId ||
+        JSON.stringify(r.artifact) !== JSON.stringify(j.artifact) ||
+        JSON.stringify(r.details) !== JSON.stringify(j.ciDetails)))
+  ) {
     j.verifiedAt = undefined
     j.ci = undefined
     checkpoint(s, j, 'ci_pending', r.ci + ' · mergeable ' + r.clear)
     return
   }
-  j.artifact=r.artifact
+  j.artifact = r.artifact
   j.ci = r.runId
   j.ciDetails = r.details
   return true
@@ -116,12 +124,15 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
     JSON.parse(j.packet).requirements !== i.body
   )
     return block(s, j, 'Changed base, policy, requirements or eligibility')
-  const verification=verificationPlan(p,plan,i)
-  if(!validPlan(verification)||JSON.stringify(verification)!==JSON.stringify(JSON.parse(j.packet).verification))
-    return block(s,j,'Incomplete or changed verification plan')
-  if((!io.fixture||p.verification)&&verification.scenarios.some(x=>x.test==='unmapped'||(!x.red&&!x.exception)))
-    return block(s,j,'Missing trusted behavior test or sensitivity policy')
-  if(verification.manualDecisions.length)return block(s,j,'Manual acceptance required')
+  const verification = verificationPlan(p, plan, i)
+  if (!validPlan(verification) || JSON.stringify(verification) !== JSON.stringify(JSON.parse(j.packet).verification))
+    return block(s, j, 'Incomplete or changed verification plan')
+  if (
+    (!io.fixture || p.verification) &&
+    verification.scenarios.some((x) => x.test === 'unmapped' || (!x.red && !x.exception))
+  )
+    return block(s, j, 'Missing trusted behavior test or sensitivity policy')
+  if (verification.manualDecisions.length) return block(s, j, 'Manual acceptance required')
   if (j.phase === 'implementing') {
     const r = resources(s, p)
     if (r.ramMiB < p.resources.minRamMiB || r.diskMiB < p.resources.minDiskMiB)
@@ -191,22 +202,23 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
     j.head = run.finalCommit
     j.tree = run.finalTree
     j.files = git(run.repo, ['diff', '--no-renames', '--name-only', j.base, j.head!]).split('\n')
-    j.evidence=evidence(s,run,verification)
-    j.qaDigest=proof(run,j).qaDigest
+    j.evidence = evidence(s, run, verification)
+    j.qaDigest = proof(run, j).qaDigest
     j.ci = undefined
     j.operation = 'publish:' + j.head
     save('publishing', 'Run complete')
   }
   if (stopped()) return
   const run = s.get(j.runId)
-  if(JSON.stringify(evidence(s,run,verification))!==JSON.stringify(j.evidence))return block(s,j,'Changed proof')
+  if (JSON.stringify(evidence(s, run, verification)) !== JSON.stringify(j.evidence)) return block(s, j, 'Changed proof')
   proof(run, j)
   if (j.phase === 'publishing') {
     if (!io.fixture) {
       const fresh = scan(p)
       const current = fresh.items.find((x) => x.issue === j.issue)
       if (
-        !current || verificationPlan(p,fresh,current).id!==verification.id||
+        !current ||
+        verificationPlan(p, fresh, current).id !== verification.id ||
         current.body !== i.body ||
         current.key !== i.key ||
         fresh.base !== j.base ||
@@ -222,7 +234,7 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
     j.operation = undefined
     save('ci_pending', 'Published #' + j.pr)
   }
-  if (!observed(s, j, io.publisher,p) || stopped()) return
+  if (!observed(s, j, io.publisher, p) || stopped()) return
   if (j.phase === 'ci_pending') {
     j.previous = j.request ?? j.previous
     j.request = randomUUID()
@@ -245,13 +257,13 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
   if (!io.verified || !p.transport.trusted) return block(s, j, 'Unverified import')
   if (hash(readFileSync(j.archive!)) !== j.checksum) return block(s, j, 'Archive checksum mismatch')
   if (j.phase === 'external_review_pending') {
-    if(s.db.prepare('select 1 from review_receipts where request=?').get(j.request!)){
-      j.response=undefined
-      return block(s,j,'Response already consumed')
+    if (s.db.prepare('select 1 from review_receipts where request=?').get(j.request!)) {
+      j.response = undefined
+      return block(s, j, 'Response already consumed')
     }
     let review: Review
     try {
-      const data = authenticatedReview(io.transport,p,j)
+      const data = authenticatedReview(io.transport, p, j)
       if (!data) return
       review = data
     } catch (error) {
@@ -265,8 +277,8 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
       }
       return block(s, j, publicError(error))
     }
-    if (!observed(s, j, io.publisher,p) || stopped()) return
-    j.reviewerId=p.reviewer?.id
+    if (!observed(s, j, io.publisher, p) || stopped()) return
+    j.reviewerId = p.reviewer?.id
     j.response = review
     if (review.humanDecisions.length || ['BLOCKED', 'NEEDS_HUMAN'].includes(review.verdict))
       return block(s, j, 'Reviewer requests human decision')
@@ -292,8 +304,11 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
       return save('implementing', 'External rework ' + j.iteration)
     }
   }
-  if(j.phase==='ready_for_human'&&JSON.stringify(authenticatedReview(io.transport,p,j))!==JSON.stringify(j.response))
-    return block(s,j,'Reviewer evidence changed')
+  if (
+    j.phase === 'ready_for_human' &&
+    JSON.stringify(authenticatedReview(io.transport, p, j)) !== JSON.stringify(j.response)
+  )
+    return block(s, j, 'Reviewer evidence changed')
   if (validate(j.response, p, j).verdict !== 'APPROVE') return block(s, j, 'Missing external approval')
   j.verifiedAt = stamp()
   save('ready_for_human', 'Current CI, archive and approval verified')
@@ -351,8 +366,8 @@ export async function tick(s: Store, p: Profile, plan: Plan, io: Services, issue
     }
   }
 }
-export function queue(s: Store, p: Profile, plan: Plan, publisher=github(p)) {
-  if(!p.transport.trusted||p.reviewer?.mode!=='authenticated')return []
+export function queue(s: Store, p: Profile, plan: Plan, publisher = github(p)) {
+  if (!p.transport.trusted || p.reviewer?.mode !== 'authenticated') return []
   const all = jobs(s, p.repository)
   const sorted = all
     .filter(
@@ -363,41 +378,93 @@ export function queue(s: Store, p: Profile, plan: Plan, publisher=github(p)) {
         Date.now() - Date.parse(j.verifiedAt) < 300000 &&
         !paused(s, p.repository, j.issue) &&
         j.config === hash(JSON.stringify(p)) &&
-        plan.items.some((i) => i.issue === j.issue && !match(i, j).length && verificationPlan(p,plan,i).id===JSON.parse(j.packet).verification?.id) &&
+        plan.items.some(
+          (i) =>
+            i.issue === j.issue &&
+            !match(i, j).length &&
+            verificationPlan(p, plan, i).id === JSON.parse(j.packet).verification?.id,
+        ) &&
         plan.open.some((x) => x.number === j.pr && x.head.sha === j.head && x.head.ref === j.branch) &&
         !all.some((k) => k !== j && k.phase !== 'merged' && overlaps(j.files ?? [], k.files ?? [])),
     )
     .filter((j) => {
       try {
-        const run=s.get(j.runId)
-        if(JSON.stringify(evidence(s,run,JSON.parse(j.packet).verification))!==JSON.stringify(j.evidence))return false
+        const run = s.get(j.runId)
+        if (JSON.stringify(evidence(s, run, JSON.parse(j.packet).verification)) !== JSON.stringify(j.evidence))
+          return false
         proof(run, j)
-        const now=publisher.inspect(j)
-        if((p.ciArtifact&&!now.artifact)||JSON.stringify(now.artifact)!==JSON.stringify(j.artifact)||!now.open||now.merged||!now.clear||now.number!==j.pr||now.branch!==j.branch||now.head!==j.head||now.base!==j.base||
-          now.ci!=='success'||!now.runId||now.runId!==j.ci||JSON.stringify(now.details)!==JSON.stringify(j.ciDetails))return false
-        if(!s.db.prepare('select 1 from review_receipts where request=? and repo=? and issue=? and reviewer=?').get(j.request!,j.repository,j.issue,j.reviewerId!))return false
-        const review=authenticatedReview(transport(p),p,j)
-        return review?.verdict==='APPROVE'&&JSON.stringify(review)===JSON.stringify(j.response)&&hash(readFileSync(j.archive!))===j.checksum
+        const now = publisher.inspect(j)
+        if (
+          (p.ciArtifact && !now.artifact) ||
+          JSON.stringify(now.artifact) !== JSON.stringify(j.artifact) ||
+          !now.open ||
+          now.merged ||
+          !now.clear ||
+          now.number !== j.pr ||
+          now.branch !== j.branch ||
+          now.head !== j.head ||
+          now.base !== j.base ||
+          now.ci !== 'success' ||
+          !now.runId ||
+          now.runId !== j.ci ||
+          JSON.stringify(now.details) !== JSON.stringify(j.ciDetails)
+        )
+          return false
+        if (
+          !s.db
+            .prepare('select 1 from review_receipts where request=? and repo=? and issue=? and reviewer=?')
+            .get(j.request!, j.repository, j.issue, j.reviewerId!)
+        )
+          return false
+        const review = authenticatedReview(transport(p), p, j)
+        return (
+          review?.verdict === 'APPROVE' &&
+          JSON.stringify(review) === JSON.stringify(j.response) &&
+          hash(readFileSync(j.archive!)) === j.checksum
+        )
       } catch {
         return false
       }
     })
     .sort((a, b) => plan.items.findIndex((i) => i.issue === a.issue) - plan.items.findIndex((i) => i.issue === b.issue))
-  const dir=mkdtempSync(join(tmpdir(),'bridge-stack-'))
-  try{
-    const env={GIT_OBJECT_DIRECTORY:dir,GIT_ALTERNATE_OBJECT_DIRECTORIES:git(p.localPath,['rev-parse','--path-format=absolute','--git-path','objects'])}
-    let combined:string|undefined
-    const entries=[]
-    for(const j of sorted){
-      if(combined){
-        try{
-          const tree=git(p.localPath,['merge-tree','--write-tree','--merge-base='+plan.base,combined,j.head!],env)
-          combined=git(p.localPath,['commit-tree',tree,'-p',combined,'-m','Temporary compatibility check'],env)
-        }catch{break}
-      }else combined=j.head
-      entries.push({issue:j.issue,key:j.key,pr:j.pr,head:j.head,verifiedAt:j.verifiedAt,recheckAfterPrevious:entries.length>0,
-        compatibility:entries.length?'text only, functional compatibility unverified':'single'})
+  const dir = mkdtempSync(join(tmpdir(), 'bridge-stack-'))
+  try {
+    const env = {
+      GIT_OBJECT_DIRECTORY: dir,
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: git(p.localPath, [
+        'rev-parse',
+        '--path-format=absolute',
+        '--git-path',
+        'objects',
+      ]),
+    }
+    let combined: string | undefined
+    const entries = []
+    for (const j of sorted) {
+      if (combined) {
+        try {
+          const tree = git(
+            p.localPath,
+            ['merge-tree', '--write-tree', '--merge-base=' + plan.base, combined, j.head!],
+            env,
+          )
+          combined = git(p.localPath, ['commit-tree', tree, '-p', combined, '-m', 'Temporary compatibility check'], env)
+        } catch {
+          break
+        }
+      } else combined = j.head
+      entries.push({
+        issue: j.issue,
+        key: j.key,
+        pr: j.pr,
+        head: j.head,
+        verifiedAt: j.verifiedAt,
+        recheckAfterPrevious: entries.length > 0,
+        compatibility: entries.length ? 'text only, functional compatibility unverified' : 'single',
+      })
     }
     return entries
-  }finally{rmSync(dir,{recursive:true,force:true})}
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }

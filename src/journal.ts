@@ -29,7 +29,7 @@ export interface Job {
   head?: string
   tree?: string
   pr?: number
-  qaDigest?:string
+  qaDigest?: string
   ci?: string
   files?: string[]
   request?: string
@@ -37,7 +37,7 @@ export interface Job {
   archive?: string
   checksum?: string
   createdAt?: string
-  reviewerId?:string
+  reviewerId?: string
   response?: unknown
   defects: string[]
   verifiedAt?: string
@@ -45,10 +45,10 @@ export interface Job {
   failures?: number
   operation?: string
   resume?: Phase
-  evidence?:ReturnType<typeof import('./probes.ts').evidence>
+  evidence?: ReturnType<typeof import('./probes.ts').evidence>
   ciDetails?: unknown
-  artifact?:import('./ci.ts').ArtifactProof
-  diagnostics?:ReturnType<typeof import('./ci.ts').diagnose>[]
+  artifact?: import('./ci.ts').ArtifactProof
+  diagnostics?: ReturnType<typeof import('./ci.ts').diagnose>[]
 }
 export function read<T>(s: Store, repo: string, issue = 0): T | undefined {
   const row = s.db.prepare('SELECT payload FROM delivery WHERE repo=? AND issue=?').get(repo, issue)
@@ -87,12 +87,14 @@ export function checkpoint(s: Store, j: Job, phase: Phase, reason: string) {
     if (
       phase === 'ready_for_human' &&
       !(
-        j.reviewerId && result?.verdict === 'APPROVE' &&
+        j.reviewerId &&
+        result?.verdict === 'APPROVE' &&
         result.headSha === j.head &&
         result.archiveSha256 === j.checksum &&
         result.reviewRequestId === j.request &&
         j.pr &&
-        j.tree && j.qaDigest &&
+        j.tree &&
+        j.qaDigest &&
         j.head &&
         j.request &&
         j.ci &&
@@ -102,8 +104,15 @@ export function checkpoint(s: Store, j: Job, phase: Phase, reason: string) {
       )
     )
       throw Error('Missing evidence')
-    if(old?.phase==='external_review_pending'&&j.reviewerId&&j.response&&['ready_for_human','implementing','blocked'].includes(phase)){
-      s.db.prepare('INSERT INTO review_receipts VALUES(?,?,?,?,?)').run(old.request!,j.repository,j.issue,j.reviewerId,stamp())
+    if (
+      old?.phase === 'external_review_pending' &&
+      j.reviewerId &&
+      j.response &&
+      ['ready_for_human', 'implementing', 'blocked'].includes(phase)
+    ) {
+      s.db
+        .prepare('INSERT INTO review_receipts VALUES(?,?,?,?,?)')
+        .run(old.request!, j.repository, j.issue, j.reviewerId, stamp())
     }
     j.phase = phase
     j.reason = redact(reason)

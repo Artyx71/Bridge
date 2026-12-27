@@ -1,4 +1,4 @@
-import { createPublicKey,verify } from 'node:crypto'
+import { createPublicKey, verify } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { readFileSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
@@ -183,7 +183,7 @@ export function send(
     if (!t.get(path)?.equals(bytes)) throw Error('Transport verification failed')
   }
 }
-export function receive(t: Transport, key: string, id: string, profile?:Profile) {
+export function receive(t: Transport, key: string, id: string, profile?: Profile) {
   const prefix = 'reviews/' + key + '/'
   const marker = t.get(prefix + 'COMPLETE.json')
   if (!marker) return
@@ -191,13 +191,17 @@ export function receive(t: Transport, key: string, id: string, profile?:Profile)
   const bytes = t.get(prefix + 'review.json')
   if (!bytes || bytes.length > 256000 || complete.reviewRequestId !== id || hash(bytes) !== complete.reviewSha256)
     throw Error('Invalid COMPLETE')
-  if(profile){
-    const reviewer=profile.reviewer
-    if(reviewer?.mode!=='authenticated'||!reviewer.id||!reviewer.publicKey)
-      throw Error('Review identity: '+(reviewer?.mode??'unverified'))
-    const key=createPublicKey(reviewer.publicKey)
-    if(key.asymmetricKeyType!=='ed25519'||complete.reviewerId!==reviewer.id||
-      typeof complete.signature!=='string'||!verify(null,signatureInput(reviewer.id,bytes),key,Buffer.from(complete.signature,'base64')))
+  if (profile) {
+    const reviewer = profile.reviewer
+    if (reviewer?.mode !== 'authenticated' || !reviewer.id || !reviewer.publicKey)
+      throw Error('Review identity: ' + (reviewer?.mode ?? 'unverified'))
+    const key = createPublicKey(reviewer.publicKey)
+    if (
+      key.asymmetricKeyType !== 'ed25519' ||
+      complete.reviewerId !== reviewer.id ||
+      typeof complete.signature !== 'string' ||
+      !verify(null, signatureInput(reviewer.id, bytes), key, Buffer.from(complete.signature, 'base64'))
+    )
       throw Error('Unverified reviewer signature')
   }
   return JSON.parse(bytes.toString())
@@ -248,15 +252,15 @@ export function handshake(home: string, p: Profile, submit = false) {
   return { dir, key, verified: existsSync(join(dir, 'receipt')) && p.transport.trusted === true }
 }
 
-export function signatureInput(reviewerId:string,bytes:Buffer){
-  return encode(['bridge.review.v1',reviewerId,hash(bytes)])
+export function signatureInput(reviewerId: string, bytes: Buffer) {
+  return encode(['bridge.review.v1', reviewerId, hash(bytes)])
 }
-export function authenticatedReview(t:Transport,p:Profile,j:Job){
-  if(!j.request||!j.createdAt)throw Error('Missing request')
-  const data=receive(t,keyFor(j),j.request,p)
-  if(data===undefined)return
-  const review=validate(data,p,j)
-  const time=Date.parse(review.reviewedAt)
-  if(time<Date.parse(j.createdAt)||time>Date.now()+60000)throw Error('Stale review time')
+export function authenticatedReview(t: Transport, p: Profile, j: Job) {
+  if (!j.request || !j.createdAt) throw Error('Missing request')
+  const data = receive(t, keyFor(j), j.request, p)
+  if (data === undefined) return
+  const review = validate(data, p, j)
+  const time = Date.parse(review.reviewedAt)
+  if (time < Date.parse(j.createdAt) || time > Date.now() + 60000) throw Error('Stale review time')
   return review
 }
