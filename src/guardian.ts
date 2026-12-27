@@ -230,7 +230,7 @@ async function verifiedChecks(job: Job, artifacts: string, stop: () => boolean, 
       if (stop()) break
       const log = `check-${i + 1}.txt`
       const started=Date.now()
-      const argv=run.delivery ? ['bwrap','--unshare-all','--die-with-parent','--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib','/lib64','--dev','/dev','--proc','/proc','--bind',checkout,checkout,'--bind',artifacts,artifacts,'--bind',temp,temp,'--chdir',checkout,'--',...command.argv] : sandboxCommand(command.argv, checkout, artifacts, temp)
+      const argv=run.delivery ? ['bwrap','--unshare-all','--die-with-parent','--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib64','/lib64','--dev','/dev','--proc','/proc','--bind',checkout,checkout,'--bind',artifacts,artifacts,'--bind',temp,temp,'--chdir',checkout,'--',...command.argv] : sandboxCommand(command.argv, checkout, artifacts, temp)
       const out = await captureProcess(argv, checkout, '',
         Math.max(100, remaining()), stop, checkEnv(artifacts, checkout, temp))
       await cleanGroup()
@@ -320,7 +320,7 @@ async function worker(jobPath: string): Promise<void> {
         : codexJob({ cwd: callRoot, artifacts, schemaPath, outputPath, model: attempt.model, write: attempt.role === 'implementer', artifactsOnly: attempt.role === 'qa', prompt: qaContext + input.prompt + evidence })
       const argv = run.mode === 'fixture' ? call.argv : [
         'bwrap', '--unshare-pid', '--die-with-parent', '--sync-fd', String(leaseFd),
-        ...(run.delivery ? ['--ro-bind','/usr','/usr','--ro-bind','/etc','/etc','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib','/lib64','--dev','/dev','--tmpfs','/tmp',
+        ...(run.delivery ? ['--ro-bind','/usr','/usr','--ro-bind','/etc','/etc','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib64','/lib64','--dev','/dev','--tmpfs','/tmp',
           '--bind',callRoot,callRoot,'--bind',dir,dir,'--bind',process.env.CODEX_HOME??join(homedir(),'.codex'),process.env.CODEX_HOME??join(homedir(),'.codex')]
           : ['--bind', '/', '/', '--dev-bind', '/dev', '/dev']), '--proc', '/proc',
         ...(attempt.role === 'qa' ? ['--ro-bind', input.cwd, input.cwd] : []),

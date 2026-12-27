@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { statSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -159,7 +159,11 @@ test('delivery scheduler holds one lease, respects pause after SIGTERM and resta
   writeFileSync(path,JSON.stringify(profile))
   pause(f.store,profile.repository,0,true)
   const lock=join(f.home,'delivery.lock')
-  const free=()=>spawnSync('flock',['-n',lock,'true']).status===0
+  // Acquiring the lock to observe it races the scheduler during startup.
+  const free=()=>{
+    const inode=statSync(lock,{throwIfNoEntry:false})?.ino
+    return !inode||!readFileSync('/proc/locks','utf8').split('\n').some(line=>line.includes(' FLOCK ')&&line.includes(':'+inode+' '))
+  }
   const launch=()=>spawn(process.execPath,[cli,'delivery','start','--project',path,'--apply','--foreground','--home',f.home],{stdio:'ignore'})
   const first=launch()
   t.after(()=>{if(first.exitCode===null&&!first.signalCode)first.kill();f.remove()})

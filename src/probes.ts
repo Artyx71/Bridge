@@ -70,7 +70,7 @@ export function observe(store:Store,run:Run,v:VerificationPlan,s:Scenario,tree:s
     const command=['/node','--test','--test-reporter=/report.mjs','--test-name-pattern=^'+s.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$','/work/'+s.test]
     const start=Date.now()
     const result=spawnSync('/usr/bin/bwrap',['--unshare-all','--die-with-parent','--ro-bind','/usr','/usr','--symlink','usr/bin','/bin',
-      '--symlink','usr/lib','/lib','--symlink','usr/lib','/lib64','--dev','/dev','--proc','/proc','--tmpfs','/tmp',
+      '--symlink','usr/lib','/lib','--symlink','usr/lib64','/lib64','--dev','/dev','--proc','/proc','--tmpfs','/tmp',
       '--ro-bind',process.execPath,'/node','--ro-bind',join(dir,'report.mjs'),'/report.mjs','--ro-bind',work,'/work','--chdir','/work','--',...command],
       {env:{PATH:'/usr/bin',HOME:'/tmp'},timeout:Math.min(run.timeoutMs,30000),maxBuffer:65536,encoding:'utf8'})
     const ok=accepted(s,phase,result.status,result.stdout)
