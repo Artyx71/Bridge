@@ -45,6 +45,8 @@ export interface Job {
   operation?: string
   resume?: Phase
   ciDetails?: unknown
+  artifact?:import('./ci.ts').ArtifactProof
+  diagnostics?:ReturnType<typeof import('./ci.ts').diagnose>[]
 }
 export function read<T>(s: Store, repo: string, issue = 0): T | undefined {
   const row = s.db.prepare('SELECT payload FROM delivery WHERE repo=? AND issue=?').get(repo, issue)

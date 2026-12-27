@@ -1,6 +1,8 @@
 import { api, gh, pages, baseSha } from './planner.ts'
 import type { Profile, Pull } from './planner.ts'
 import type { Job } from './journal.ts'
+import { diagnose,inspectArtifact } from './ci.ts'
+import type { ArtifactProof } from './ci.ts'
 import { git } from './workspace.ts'
 
 export interface State {
@@ -13,6 +15,8 @@ export interface State {
   clear: boolean
   ci: string
   runId?: string
+  artifact?:ArtifactProof
+  diagnosis?:ReturnType<typeof diagnose>
   details?: unknown
 }
 export interface Publisher {
@@ -32,6 +36,8 @@ export function push(repo: string, remote: string, j: Job, parent: string) {
   if (current() !== j.head) throw Error('Push not confirmed')
 }
 interface Workflow {
+  path:string
+  run_attempt:number
   id: number
   name: string
   head_sha: string
@@ -39,7 +45,7 @@ interface Workflow {
   conclusion: string | null
   pull_requests: { number: number; head: { sha: string }; base: { sha: string } }[]
 }
-export function related(r: Workflow, j: Job, merge?: string) {
+export function related(r: Pick<Workflow,'event'|'head_sha'|'pull_requests'>, j: Job, merge?: string) {
   return (
     r.event === 'pull_request' &&
     (r.head_sha === j.head || (!!merge && r.head_sha === merge)) &&
@@ -182,18 +188,21 @@ export function github(p: Profile): Publisher {
       if (!run) return { ...state, ci: runs.length ? 'stale' : 'missing' }
       state.runId = String(run.id)
       state.ci = run.conclusion ?? 'pending'
-      if (state.ci !== 'success') return state
+      if (state.ci==='pending') return state
       const jobs = api<{ jobs: Check[]; total_count: number }>(p, '/actions/runs/' + run.id + '/jobs?per_page=100')
+      state.details={attempt:run.run_attempt,workflow:run.path,jobs:jobs.jobs.map(x=>[x.name,x.conclusion])}
+      if(state.ci!=='success'){
+        const failure=jobs.jobs.find(x=>x.conclusion==='failure') as (Check&{steps?:Check[]})|undefined
+        state.diagnosis=diagnose(failure?.steps?.find(x=>x.conclusion==='failure')?.name??failure?.name??state.ci)
+        return state
+      }
+      if(run.run_attempt>1)return {...state,ci:'flaky candidate',diagnosis:diagnose('passed on retry')}
       const checks = api<{ check_runs: Check[]; total_count: number }>(
         p,
         '/commits/' + run.head_sha + '/check-runs?per_page=100',
       )
       const statuses = pages<{ state: string }>(p, '/commits/' + run.head_sha + '/statuses')
-      const artifacts = api<{ artifacts: { name: string }[] }>(
-        p,
-        '/actions/runs/' + run.id + '/artifacts',
-      ).artifacts.map((a) => a.name)
-      state.details = { jobs: jobs.jobs.map((x) => [x.name, x.conclusion]), artifacts }
+      if(p.ciArtifact)state.artifact=inspectArtifact(p,j,run,r.merge_commit_sha)
       if (
         !jobs.jobs.length ||
         jobs.jobs.length !== jobs.total_count ||

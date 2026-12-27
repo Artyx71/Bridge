@@ -56,7 +56,7 @@ function block(s: Store, j: Job, reason: string) {
   j.verifiedAt = undefined
   checkpoint(s, j, 'blocked', reason)
 }
-function observed(s: Store, j: Job, pub: Publisher) {
+function observed(s: Store, j: Job, pub: Publisher,p:Profile) {
   const r = pub.inspect(j)
   if (r.number !== j.pr || r.branch !== j.branch || r.head !== j.head) {
     block(s, j, 'Foreign HEAD or PR. Recheck ownership and repeat QA')
@@ -70,12 +70,19 @@ function observed(s: Store, j: Job, pub: Publisher) {
     block(s, j, 'Closed PR or stale base')
     return
   }
-  if (!r.clear || !r.runId || r.ci !== 'success' || (j.ci && j.ci !== r.runId)) {
+  if(r.diagnosis){
+    j.diagnostics??=[]
+    if(!j.diagnostics.some(x=>x.fingerprint===r.diagnosis!.fingerprint))j.diagnostics.push(r.diagnosis)
+    return block(s,j,'CI '+r.diagnosis.category+' · reproduction required')
+  }
+  if(p.ciArtifact&&!r.artifact)r.ci='missing artifact'
+  if (!r.clear || !r.runId || r.ci !== 'success' || (j.ci && (j.ci !== r.runId||JSON.stringify(r.artifact)!==JSON.stringify(j.artifact)||JSON.stringify(r.details)!==JSON.stringify(j.ciDetails)))) {
     j.verifiedAt = undefined
     j.ci = undefined
     checkpoint(s, j, 'ci_pending', r.ci + ' · mergeable ' + r.clear)
     return
   }
+  j.artifact=r.artifact
   j.ci = r.runId
   j.ciDetails = r.details
   return true
@@ -205,7 +212,7 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
     j.operation = undefined
     save('ci_pending', 'Published #' + j.pr)
   }
-  if (!observed(s, j, io.publisher) || stopped()) return
+  if (!observed(s, j, io.publisher,p) || stopped()) return
   if (j.phase === 'ci_pending') {
     j.previous = j.request ?? j.previous
     j.request = randomUUID()
@@ -244,7 +251,7 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
       }
       return block(s, j, publicError(error))
     }
-    if (!observed(s, j, io.publisher) || stopped()) return
+    if (!observed(s, j, io.publisher,p) || stopped()) return
     j.reviewerId=p.reviewer?.id
     j.response = review
     if (review.humanDecisions.length || ['BLOCKED', 'NEEDS_HUMAN'].includes(review.verdict))
@@ -348,7 +355,7 @@ export function queue(s: Store, p: Profile, plan: Plan, publisher=github(p)) {
       try {
         proof(s.get(j.runId), j)
         const now=publisher.inspect(j)
-        if(!now.open||now.merged||!now.clear||now.number!==j.pr||now.branch!==j.branch||now.head!==j.head||now.base!==j.base||
+        if((p.ciArtifact&&!now.artifact)||JSON.stringify(now.artifact)!==JSON.stringify(j.artifact)||!now.open||now.merged||!now.clear||now.number!==j.pr||now.branch!==j.branch||now.head!==j.head||now.base!==j.base||
           now.ci!=='success'||!now.runId||now.runId!==j.ci||JSON.stringify(now.details)!==JSON.stringify(j.ciDetails))return false
         const review=authenticatedReview(transport(p),p,j)
         return review?.verdict==='APPROVE'&&JSON.stringify(review)===JSON.stringify(j.response)&&hash(readFileSync(j.archive!))===j.checksum

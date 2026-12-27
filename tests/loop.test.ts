@@ -327,3 +327,9 @@ test('B2 · changed CI invalidates a queued PR without waiting for TTL',async t=
   f.states.get(1)!.ci='failure'
   assert.equal(f.queue().length,0)
 })
+test('B3 · required CI artifact must exist before review',async t=>{
+  const f=setup(t)
+  Object.assign(f.p,{ciArtifact:{name:'review',workflowPath:'.github/workflows/test.yml',required:['demo.webm']}})
+  await f.run()
+  assert.equal(f.list()[0].phase,'ci_pending')
+})

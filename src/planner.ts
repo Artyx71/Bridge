@@ -35,6 +35,7 @@ export interface Profile {
   requiredChecks: string[]
   commit: 'hooks' | 'tree'
   adapter: 'registered-slot' | 'isolated'
+  ciArtifact?:{name:string;workflowPath:string;tested:'head'|'merge';required:string[]}
   reviewer?: {mode:'authenticated'|'manual'|'unverified'|'unavailable'; id?:string; publicKey?:string}
   transport: { provider: 'local' | 'rclone'; root: string; trusted: boolean }
   resources: { maxOpenPullRequests: number; minRamMiB: number; minDiskMiB: number }
@@ -113,6 +114,8 @@ export function profile(path: string, repo?: string): Profile {
     )
   )
     throw Error('Invalid limits or scope')
+  if(p.ciArtifact&&(!p.ciArtifact.name||!p.ciArtifact.workflowPath||!['head','merge'].includes(p.ciArtifact.tested)||
+    !Array.isArray(p.ciArtifact.required)||!p.ciArtifact.required.length))throw Error('Invalid artifact policy')
   parseCommands([...p.validation, ...p.visual].map((c) => JSON.stringify(c)))
   return p
 }
