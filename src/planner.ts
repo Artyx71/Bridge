@@ -35,6 +35,7 @@ export interface Profile {
   requiredChecks: string[]
   commit: 'hooks' | 'tree'
   adapter: 'registered-slot' | 'isolated'
+  verification?:import('./verification.ts').Policy
   ciArtifact?:{name:string;workflowPath:string;tested:'head'|'merge';required:string[]}
   reviewer?: {mode:'authenticated'|'manual'|'unverified'|'unavailable'; id?:string; publicKey?:string}
   transport: { provider: 'local' | 'rclone'; root: string; trusted: boolean }

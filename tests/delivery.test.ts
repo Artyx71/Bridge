@@ -8,7 +8,7 @@ import { Store } from '../src/storage.ts'
 import { checkpoint, jobs, pause, paused } from '../src/journal.ts'
 import type { Job } from '../src/journal.ts'
 
-test('v1 → v2 retains run history, denies phase skips and persists pause', (t) => {
+test('v1 → v3 retains run history, denies phase skips and persists pause', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'migration-'))
   const db = new DatabaseSync(join(dir, 'state.sqlite'))
   db.exec(
@@ -265,4 +265,15 @@ esac
   assert.ok(handshake(dir, p).verified)
   assert.throws(() => r.put('reviews/' + h.key + '/review.json', Buffer.of(1)))
   assert.match(parseCodex('', '', 1, 'rate limit 429').reason ?? '', /rate limit/)
+})
+test('v2 upgrade keeps the delivery journal', t=>{
+  const home=mkdtempSync(join(tmpdir(),'migration-'))
+  const old=new Store(home)
+  pause(old,'a/b',0,true)
+  old.db.exec('DROP TABLE verification_events; DROP TABLE review_receipts; PRAGMA user_version=2')
+  old.close()
+  const s=new Store(home)
+  t.after(()=>{s.close();rmSync(home,{recursive:true})})
+  assert.ok(paused(s,'a/b'))
+  assert.equal(s.db.prepare('select count(*) n from verification_events').get()?.n,0)
 })

@@ -100,6 +100,9 @@ export function checkpoint(s: Store, j: Job, phase: Phase, reason: string) {
       )
     )
       throw Error('Missing evidence')
+    if(old?.phase==='external_review_pending'&&j.reviewerId&&j.response&&['ready_for_human','implementing','blocked'].includes(phase)){
+      s.db.prepare('INSERT INTO review_receipts VALUES(?,?,?,?,?)').run(old.request!,j.repository,j.issue,j.reviewerId,stamp())
+    }
     j.phase = phase
     j.reason = redact(reason)
     record(s, j.repository, j.issue, j.reason, j)

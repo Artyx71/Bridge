@@ -1,4 +1,5 @@
 import type { Candidate, Plan, Profile } from './planner.ts'
+import { verificationPlan } from './verification.ts'
 import { redact } from './safety.ts'
 
 const templates: Record<string, string> = {
@@ -15,6 +16,7 @@ export function packet(p: Profile, plan: Plan, i: Candidate, findings?: unknown)
   return redact(
     JSON.stringify(
       {
+        verification:verificationPlan(p,plan,i),
         task: findings
           ? 'Rework: reproduce each blocker and add regression coverage.'
           : 'Implement one approved issue.',

@@ -13,6 +13,7 @@ import { checkpoint, jobs, paused, snapshot, pause } from './journal.ts'
 import type { Job } from './journal.ts'
 import { hash, overlaps, scan } from './planner.ts'
 import type { Candidate, Plan, Profile } from './planner.ts'
+import { validPlan,verificationPlan } from './verification.ts'
 import { packet } from './packet.ts'
 import { branch, github } from './publication.ts'
 import type { Publisher } from './publication.ts'
@@ -114,6 +115,10 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
     JSON.parse(j.packet).requirements !== i.body
   )
     return block(s, j, 'Changed base, policy, requirements or eligibility')
+  const verification=verificationPlan(p,plan,i)
+  if(!validPlan(verification)||JSON.stringify(verification)!==JSON.stringify(JSON.parse(j.packet).verification))
+    return block(s,j,'Incomplete or changed verification plan')
+  if(verification.manualDecisions.length)return block(s,j,'Manual acceptance required')
   if (j.phase === 'implementing') {
     const r = resources(s, p)
     if (r.ramMiB < p.resources.minRamMiB || r.diskMiB < p.resources.minDiskMiB)
@@ -196,7 +201,7 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
       const fresh = scan(p)
       const current = fresh.items.find((x) => x.issue === j.issue)
       if (
-        !current ||
+        !current || verificationPlan(p,fresh,current).id!==verification.id||
         current.body !== i.body ||
         current.key !== i.key ||
         fresh.base !== j.base ||
@@ -347,7 +352,7 @@ export function queue(s: Store, p: Profile, plan: Plan, publisher=github(p)) {
         Date.now() - Date.parse(j.verifiedAt) < 300000 &&
         !paused(s, p.repository, j.issue) &&
         j.config === hash(JSON.stringify(p)) &&
-        plan.items.some((i) => i.issue === j.issue && !match(i, j).length) &&
+        plan.items.some((i) => i.issue === j.issue && !match(i, j).length && verificationPlan(p,plan,i).id===JSON.parse(j.packet).verification?.id) &&
         plan.open.some((x) => x.number === j.pr && x.head.sha === j.head && x.head.ref === j.branch) &&
         !all.some((k) => k !== j && k.phase !== 'merged' && overlaps(j.files ?? [], k.files ?? [])),
     )

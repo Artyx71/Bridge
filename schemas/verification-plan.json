@@ -1,0 +1,309 @@
+{
+  "type": "object",
+  "properties": {
+    "policyVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16000,
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "repository": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16000
+    },
+    "issue": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "baseSha": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16000,
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "requirementDigest": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16000,
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "riskLevel": {
+      "enum": [
+        "normal",
+        "critical"
+      ]
+    },
+    "kind": {
+      "enum": [
+        "frontend",
+        "backend",
+        "fullstack",
+        "CLI",
+        "infrastructure",
+        "documentation",
+        "custom"
+      ]
+    },
+    "acceptanceCriteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000,
+            "pattern": "^AC-[a-f0-9]{12}$"
+          },
+          "expected": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000
+          }
+        },
+        "required": [
+          "id",
+          "expected"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000
+          },
+          "criterion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16000
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "adapter": {
+            "enum": [
+              "web",
+              "http",
+              "cli",
+              "database",
+              "job",
+              "filesystem",
+              "workflow"
+            ]
+          },
+          "test": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000
+          },
+          "red": {
+            "type": "string"
+          },
+          "exception": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16000
+                  },
+                  "alternative": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16000
+                  }
+                },
+                "required": [
+                  "reason",
+                  "alternative"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "mutation": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16000
+                  },
+                  "from": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16000
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16000
+                  }
+                },
+                "required": [
+                  "path",
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "criterion",
+          "dependsOn",
+          "adapter",
+          "test",
+          "name",
+          "red",
+          "exception",
+          "mutation"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "scope": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 16000
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 0,
+      "maxItems": 100
+    },
+    "invariants": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 16000
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "risks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 16000
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "requiredChecks": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000
+        },
+        "minItems": 1,
+        "maxItems": 100
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "requiredEvidence": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 16000
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "manualDecisions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 16000
+      },
+      "minItems": 0,
+      "maxItems": 100
+    },
+    "environment": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16000
+    },
+    "rollback": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16000
+    }
+  },
+  "required": [
+    "policyVersion",
+    "id",
+    "repository",
+    "issue",
+    "baseSha",
+    "requirementDigest",
+    "riskLevel",
+    "kind",
+    "acceptanceCriteria",
+    "scenarios",
+    "scope",
+    "dependencies",
+    "invariants",
+    "risks",
+    "requiredChecks",
+    "requiredEvidence",
+    "manualDecisions",
+    "environment",
+    "rollback"
+  ],
+  "additionalProperties": false
+}

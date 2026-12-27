@@ -32,7 +32,15 @@ export class Store {
         CREATE TABLE delivery_control (repo TEXT, issue INTEGER, paused INTEGER, PRIMARY KEY(repo,issue));
         PRAGMA user_version=2;
       `)
-      else if (row?.user_version !== 2) throw new Error('Версия SQLite не поддерживается')
+      if([0,1,2].includes(Number(row?.user_version)))this.db.exec(`
+        CREATE TABLE verification_events (
+          id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id), input TEXT NOT NULL,
+          payload TEXT NOT NULL, UNIQUE(run_id,input)
+        );
+        CREATE TABLE review_receipts(request TEXT PRIMARY KEY, repo TEXT, issue INTEGER, reviewer TEXT, at TEXT);
+        PRAGMA user_version=3;
+      `)
+      else if (row?.user_version !== 3) throw new Error('Версия SQLite не поддерживается')
     })
   }
   tx<T>(fn: () => T): T {

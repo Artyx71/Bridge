@@ -333,3 +333,23 @@ test('B3 · required CI artifact must exist before review',async t=>{
   await f.run()
   assert.equal(f.list()[0].phase,'ci_pending')
 })
+test('C · no implementation without a verifiable criterion',async t=>{
+  const f=setup(t)
+  f.plan.items[0].body='unclear'
+  await f.run()
+  assert.equal(f.agent.writes,0)
+})
+test('C · changing acceptance invalidates proof and stable IDs survive unrelated edits',async t=>{
+  const f=setup(t)
+  const {verificationPlan,validPlan}=await import('../src/verification.ts')
+  const i=f.plan.items[0]
+  const v=verificationPlan(f.p,f.plan,i)
+  assert.ok(validPlan(v))
+  assert.ok(!validPlan({...v,scenarios:[]}))
+  assert.ok(!validPlan({...v,acceptanceCriteria:[{...v.acceptanceCriteria[0],expected:'weaker'}]}))
+  await f.run()
+  i.body+='\n- [ ] second'
+  assert.deepEqual(verificationPlan(f.p,f.plan,i).acceptanceCriteria[0],v.acceptanceCriteria[0])
+  await f.run()
+  assert.equal(f.list()[0].phase,'blocked')
+})
