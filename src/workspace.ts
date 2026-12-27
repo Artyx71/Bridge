@@ -38,7 +38,7 @@ function runGit(cwd: string, args: string[], overrides?: NodeJS.ProcessEnv, inpu
   }
 }
 
-function gitBytes(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): Buffer {
+export function gitBytes(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): Buffer {
   const result = runGit(cwd, args, env, input)
   if (result.error || result.status !== 0) {
     const detail = redact((result.stderr?.toString() || result.error?.message || `код ${result.status}`).trim()).slice(0, 900)
@@ -412,10 +412,10 @@ export function finalize(run: Workspace, tree: string): string {
       commit=git(run.worktree,['rev-parse','HEAD'])
       if(capture(run)!==tree)throw Error('Hook changed snapshot, repeat QA')
     } else {
-    verifyCommitPolicy(run.worktree)
-    commit = git(run.worktree, ['commit-tree', tree, '-p', run.base, '-m', subject, '-m', marker])
-    git(run.worktree, ['update-ref', '--no-deref', ref, commit, head])
-  }
+      verifyCommitPolicy(run.worktree)
+      commit = git(run.worktree, ['commit-tree', tree, '-p', run.base, '-m', subject, '-m', marker])
+      git(run.worktree, ['update-ref', '--no-deref', ref, commit, head])
+    }
   }
   const [parent, actualTree, title, , trailer] = git(run.repo, ['show', '-s', '--format=%P%n%T%n%B', commit]).split('\n')
   if (parent !== run.base || actualTree !== tree || title !== subject || trailer !== marker ||

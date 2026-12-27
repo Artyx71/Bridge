@@ -320,7 +320,9 @@ async function worker(jobPath: string): Promise<void> {
         : codexJob({ cwd: callRoot, artifacts, schemaPath, outputPath, model: attempt.model, write: attempt.role === 'implementer', artifactsOnly: attempt.role === 'qa', prompt: qaContext + input.prompt + evidence })
       const argv = run.mode === 'fixture' ? call.argv : [
         'bwrap', '--unshare-pid', '--die-with-parent', '--sync-fd', String(leaseFd),
-        '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc',
+        ...(run.delivery ? ['--ro-bind','/usr','/usr','--ro-bind','/etc','/etc','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib','/lib64','--dev','/dev','--tmpfs','/tmp',
+          '--bind',callRoot,callRoot,'--bind',dir,dir,'--bind',process.env.CODEX_HOME??join(homedir(),'.codex'),process.env.CODEX_HOME??join(homedir(),'.codex')]
+          : ['--bind', '/', '/', '--dev-bind', '/dev', '/dev']), '--proc', '/proc',
         ...(attempt.role === 'qa' ? ['--ro-bind', input.cwd, input.cwd] : []),
         '--', ...call.argv,
       ]
@@ -336,7 +338,8 @@ async function worker(jobPath: string): Promise<void> {
           if (detail) durableWrite(join(dir, 'activity.json'), JSON.stringify({ seq: ++seq, detail }))
         } catch { /* Терминальный парсер отдельно проверяет целостность потока. */ }
       }
-      const out = await captureProcess(argv, callRoot, call.stdin, remaining(), stop, process.env, activity)
+      const env=run.delivery?Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|LANG|HOME|CODEX_HOME|USER|TERM|TZ|LC_\w+)$/.test(k))):process.env
+      const out = await captureProcess(argv, callRoot, call.stdin, remaining(), stop, env, activity)
       await cleanGroup()
       const final = existsSync(outputPath) && statSync(outputPath).size <= 512_000 ? readFileSync(outputPath, 'utf8') : ''
       const parsed = parseCodex(out.stdout, final, out.code, out.stderr)
@@ -344,7 +347,7 @@ async function worker(jobPath: string): Promise<void> {
       if(independent && new Ajv().validate(internalSchema,review)){
         const v=review as {verdict:string;findings:{blocking:boolean}[];verified:string[]}
         const blocking=v.findings.some(f=>f.blocking)
-        if(v.verdict==='BLOCKED'||(v.verdict==='REQUEST_CHANGES')===blocking)
+        if(v.verdict==='BLOCKED'||v.verdict==='REQUEST_CHANGES'&&blocking||v.verdict==='APPROVE'&&!blocking&&v.verified.some(x=>x.trim()))
           parsed.value={verdict:v.verdict==='BLOCKED'?'blocked':blocking?'fail':'pass',summary:v.verdict,
             findings:v.findings.map(f=>JSON.stringify(f)),evidence:v.verified}
       } else if(independent) parsed.value=undefined

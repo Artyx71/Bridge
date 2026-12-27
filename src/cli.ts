@@ -154,7 +154,10 @@ async function main() {
     return value
   }
   if(command==='delivery' && ['start','reconcile','retry','handshake'].includes(args[0])){
-    process.exitCode=await inside(['_delivery',...process.argv.slice(2).filter((x,i)=>i!==process.argv.slice(2).indexOf('delivery'))])
+    const flags=['--home',home]
+    for(const key of ['project','repo','issue'] as const)if(v[key]!==undefined)flags.push('--'+key,v[key])
+    for(const key of ['dry-run','once','foreground','apply'] as const)if(v[key])flags.push('--'+key)
+    process.exitCode=await inside(['_delivery',args[0],...flags])
     return
   }
   if (command === 'open') { await app(); showBoard(args[0] && id(args[0])); return }
