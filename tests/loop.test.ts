@@ -1,0 +1,168 @@
+import { test } from 'node:test'
+import type { TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync,writeFileSync,readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { projectFixture } from './test-project.ts'
+import { Guardian,artifactRoot } from '../src/guardian.ts'
+import { gitCheck } from '../src/run-proofs.ts'
+import { git } from '../src/workspace.ts'
+import type { Attempt,Run,Outcome } from '../src/domain.ts'
+import { jobs,checkpoint } from '../src/journal.ts'
+import type { Job } from '../src/journal.ts'
+import { Runner } from '../src/runner.ts'
+import { LocalDirectoryReviewTransport } from '../src/bundle.ts'
+import { encode,identity,keyFor } from '../src/review.ts'
+import { hash,profile } from '../src/planner.ts'
+import type { Candidate,Plan } from '../src/planner.ts'
+import { push } from '../src/publication.ts'
+import type { State } from '../src/publication.ts'
+import { queue,tick } from '../src/delivery.ts'
+
+class Agent extends Guardian {
+  writes=0
+  override async execute(r:Run,a:Attempt):Promise<Outcome>{
+    const ok=(value:unknown)=>({ok:true,value})
+    if(a.role==='pm')return ok({result:'file',criteria:['test'],deliverables:['file'],gates:[]})
+    if(a.role==='orchestrator')return ok({tasks:[{id:'one',title:'File',description:'file',criteria:['test'],dependsOn:[],gate:'',profile:'standard'}],note:''})
+    if(a.role==='implementer'){
+      writeFileSync(join(r.worktree,r.delivery!.scope[0]),'revision '+(++this.writes)+'\n')
+      return ok({status:'changed',summary:'file',remaining:[],doubts:[],backlog:[],decision:{question:'',options:[],recommendation:'',evidence:[]}})
+    }
+    const pass=ok({verdict:'pass',summary:'fixture',findings:[],evidence:['fixture']})
+    if(a.role!=='qa')return pass
+    const artifacts=['diff.txt','test.txt']
+    const dir=artifactRoot(r,a.id)
+    mkdirSync(dir,{recursive:true})
+    for(const n of artifacts)writeFileSync(join(dir,n),'Simulated QA provider\n')
+    return {...pass,artifacts,checks:[gitCheck,...r.checks].map((c,i)=>({...c,exitCode:0,status:'pass',artifact:artifacts[i]}))}
+  }
+}
+function setup(t:TestContext,count=1){
+  const f=projectFixture({goal:'unrelated'})
+  t.after(f.remove)
+  const {store:s,repo,temp}=f
+  const p=profile('profiles/eirona.example.json',repo)
+  p.repository='example/demo'
+  p.adapter='isolated'
+  p.commit='tree'
+  p.policy.allowProductionWrites=p.policy.allowPublication=true
+  p.transport={provider:'local',root:join(temp,'local'),trusted:true}
+  p.budget.requireKnownWeekly=false
+  p.budget.maxCalls=200
+  p.resources.minDiskMiB=p.resources.minRamMiB=0
+  const remote=join(temp,'remote.git')
+  git(repo,['init','-q','--bare',remote])
+  const plan:Plan={base:f.run.base,revision:'a',scanned:new Date().toISOString(),accepted:[],open:[],
+    items:Array.from({length:count},(_,n)=>({issue:n+1,key:'T-00'+n,body:'- [ ] file',title:'Example',scope:['file'+n+'.txt'],checks:[['true']],eligible:true,reasons:[],deps:[],area:'docs'} as unknown as Candidate))}
+  const agent=new Agent()
+  const transport=new LocalDirectoryReviewTransport(p.transport.root)
+  const states=new Map<number,State>()
+  let crash='',creations=0
+  const publisher={
+    publish(j:Job,parent:string){
+      push(repo,remote,j,parent)
+      if(crash==='push'){crash='';throw Error('offline')}
+      const old=states.get(j.issue)
+      if(!old)creations++
+      states.set(j.issue,{number:j.issue+10,base:j.base,branch:j.branch,head:j.head!,merged:false,open:true,clear:true,ci:'success',runId:String(j.iteration)})
+      plan.open=[...states.values()].map(x=>({number:x.number,state:'open',head:{sha:x.head,ref:x.branch},files:[],title:'',body:'',merged_at:null}))
+      if(crash==='pr'){crash='';throw Error('offline')}
+      return j.issue+10
+    },
+    inspect(j:Job){return states.get(j.issue)!},
+  }
+  const run=()=>tick(s,p,plan,{publisher,runner:new Runner(s,agent),verified:true,transport,fixture:true})
+  const list=()=>jobs(s,p.repository)
+  const respond=(j:Job,changes=false,extra={})=>{
+    const finding={id:'R'+j.iteration,severity:'P1',blocking:true,path:j.scope[0],symbol:'line 1',title:'problem',evidence:'fixture',expected:'ok',actual:'fail',reproduction:'test',verification:'regression'}
+    const bytes=encode({...identity(j,p),verdict:changes?'REQUEST_CHANGES':'APPROVE',summary:'fixture',verified:['simulated'],findings:changes?[finding]:[],limitations:[],humanDecisions:[],reviewedAt:new Date().toISOString(),...extra})
+    const path='reviews/'+keyFor(j)+'/'
+    transport.put(path+'review.json',bytes)
+    transport.put(path+'COMPLETE.json',encode({reviewRequestId:j.request,reviewSha256:hash(bytes)}))
+  }
+  return {run,list,respond,plan,states,agent,s,p,queue:()=>queue(s,p,plan),crash:(x:string)=>{crash=x},creations:()=>creations}
+}
+test('A/E/F · serial jobs, verified queue and invalidation on manual merge',async t=>{
+  const f=setup(t,3)
+  for(let n=0;n<3;n++){
+    await f.run()
+    const j=f.list()[n]
+    assert.equal(j.phase,'external_review_pending',j.reason)
+    f.respond(j)
+  }
+  await f.run();await f.run()
+  assert.deepEqual(f.queue().map(x=>x.issue),[1,2,3])
+  assert.equal(f.agent.writes,3)
+  f.states.get(1)!.merged=true
+  f.plan.base='f'.repeat(40)
+  await f.run()
+  assert.equal(f.list()[0].phase,'merged')
+  assert.equal(f.queue().length,0)
+})
+test('B · rework commits to same branch with new artifact and approval',async t=>{
+  const f=setup(t)
+  await f.run()
+  const first=f.list()[0]
+  f.respond(first,true)
+  await f.run();await f.run()
+  const second=f.list()[0]
+  assert.equal(second.phase,'external_review_pending',second.reason)
+  assert.notEqual(first.checksum,second.checksum)
+  assert.equal(second.previous,first.request)
+  assert.equal(f.creations(),1)
+  assert.equal(git(f.p.localPath,['rev-parse',second.head+'^']),first.head)
+  f.respond(second)
+  await f.run()
+  assert.equal(f.queue().length,1)
+  assert.equal(hash(readFileSync(second.archive!)),second.checksum)
+})
+for(const at of ['push','pr'])test('C · restart after '+at,async t=>{
+  const f=setup(t)
+  f.crash(at)
+  await f.run()
+  const j=f.list()[0]
+  assert.equal(j.phase,'publishing')
+  j.retryAt=0
+  checkpoint(f.s,j,j.phase,'restart')
+  await f.run()
+  assert.equal(f.list()[0].phase,'external_review_pending')
+  assert.equal(f.creations(),1)
+  assert.equal(f.agent.writes,1)
+})
+test('D · stale approval cannot enter queue',async t=>{
+  const f=setup(t)
+  await f.run()
+  f.respond(f.list()[0],false,{headSha:'f'.repeat(40)})
+  await f.run()
+  assert.equal(f.list()[0].phase,'packaging')
+  await f.run()
+  assert.equal(f.list()[0].phase,'external_review_pending')
+  assert.equal(f.queue().length,0)
+})
+test('external changes stop after three revisions',async t=>{
+  const f=setup(t)
+  for(let n=0;n<4;n++){
+    await f.run()
+    const j=f.list()[0]
+    assert.equal(j.phase,'external_review_pending',j.reason)
+    f.respond(j,true)
+    await f.run()
+  }
+  assert.equal(f.agent.writes,4)
+  assert.equal(f.list()[0].phase,'blocked')
+})
+test('resource limits prevent launching, changed remote invalidates ready',async t=>{
+  const f=setup(t)
+  f.p.resources.minRamMiB=1e10
+  await f.run()
+  assert.equal(f.agent.writes,0)
+  assert.match(f.list()[0].reason,/RAM/)
+  const g=setup(t)
+  await g.run()
+  g.respond(g.list()[0])
+  await g.run()
+  g.states.get(1)!.head='e'.repeat(40)
+  await g.run()
+  assert.equal(g.queue().length,0)
+})
