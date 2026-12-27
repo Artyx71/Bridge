@@ -62,3 +62,12 @@ test('delivery commit executes pinned hook and rejects other files',t=>{
   const tree=capture(run)
   assert.equal(git(repo,['rev-parse',finalize(run,tree)+'^{tree}']),tree)
 })
+
+import { related } from '../src/publication.ts'
+test('synthetic merge CI requires matching PR, head and base',()=>{
+  const j={head:'new',base:'main',pr:7} as Job
+  const r={name:'CI',id:1,event:'pull_request',conclusion:'success',head_sha:'merge',pull_requests:[{number:7,head:{sha:'new'},base:{sha:'main'}}]}
+  assert.ok(related(r,j,'merge'))
+  assert.ok(!related(r,j,'old'))
+  assert.ok(!related(r,{...j,head:'other'},'merge'))
+})
