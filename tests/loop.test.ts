@@ -72,11 +72,12 @@ function setup(t: TestContext, count = 1, pilot = '') {
   delete p.ciArtifact
   delete p.verification
   if(pilot){
-    writeFileSync(join(repo,'behavior.test.mjs'),`
+    if(pilot==='valid')copyFileSync('tests/behavior-fixture.mjs',join(repo,'behavior.test.mjs'))
+    else writeFileSync(join(repo,'behavior.test.mjs'),`
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import {readFileSync,existsSync} from "node:fs"
-test("output",()=>{${pilot==='valid'?'assert.equal(existsSync("file0.txt") && /^revision [12]$/.test(readFileSync("file0.txt","utf8").trim()),true,"expected output")':pilot}})
+test("output",()=>{${pilot}})
 `)
     git(repo,['add','behavior.test.mjs'])
     git(repo,['commit','-qm','Specify output behavior'])
@@ -246,6 +247,7 @@ test('B · rework commits to same branch with new artifact and approval', async 
   const first = f.list()[0]
   assert.equal(first.phase,'external_review_pending',first.reason)
   assert.equal(f.s.db.prepare('select count(*) n from verification_events').get()?.n,3)
+  assert.deepEqual(JSON.parse(first.evidence![1].diagnostics[0]),{cli:0,http:[200,200],before:0,after:1})
   f.respond(first, true)
   await f.run()
   await f.run()

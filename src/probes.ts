@@ -12,6 +12,7 @@ type Scenario=VerificationPlan['scenarios'][number]
 type Phase='red'|'green'|'mutation'
 const reporter=`export default async function* (events){
   for await(const {type,data} of events){
+    if(type==='test:diagnostic'&&data.message?.startsWith('{'))console.error('observation '+data.message)
     if(type==='test:pass'||type==='test:fail'){
       const e=data.details.error?.cause
       yield JSON.stringify({name:data.name,type,skip:!!data.skip||!!data.todo,code:e?.code,message:e?.message,operator:e?.operator})+'\\n'
@@ -75,7 +76,8 @@ export function observe(store:Store,run:Run,v:VerificationPlan,s:Scenario,tree:s
       '--ro-bind',process.execPath,'/node','--ro-bind',join(dir,'report.mjs'),'/report.mjs','--ro-bind',work,'/work','--chdir','/work','--',...command],
       {env:{PATH:'/usr/bin',HOME:'/tmp'},timeout:Math.min(run.timeoutMs,30000),maxBuffer:65536,encoding:'utf8'})
     const ok=accepted(s,phase,result.status,result.stdout)
-    const record={id,mutant,command,at:new Date(start).toISOString(),durationMs:Date.now()-start,exitCode:result.status,
+    const diagnostics=redact(result.stderr??'').split('\n').filter(line=>line.startsWith('observation ')).map(line=>line.slice(12))
+    const record={id,mutant,command,diagnostics,at:new Date(start).toISOString(),durationMs:Date.now()-start,exitCode:result.status,
       stdout:redact(result.stdout??''),stderr:redact(result.stderr||result.error?.message||''),status:ok?'verified':'failed'}
     const payload=JSON.stringify({...record,checksum:hash(JSON.stringify(record))})
     store.db.prepare('insert into verification_events(run_id,input,payload) values(?,?,?)').run(run.id,input,payload)

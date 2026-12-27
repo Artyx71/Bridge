@@ -277,3 +277,8 @@ test('v2 upgrade keeps the delivery journal', t=>{
   assert.ok(paused(s,'a/b'))
   assert.equal(s.db.prepare('select count(*) n from verification_events').get()?.n,0)
 })
+test('Published verification schema matches the runtime contract',async()=>{
+  const {verificationSchema}=await import('../src/verification.ts')
+  const {readFileSync}=await import('node:fs')
+  assert.deepEqual(JSON.parse(readFileSync('schemas/verification-plan.json','utf8')),verificationSchema)
+})
