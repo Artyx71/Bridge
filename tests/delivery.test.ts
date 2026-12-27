@@ -23,3 +23,19 @@ test('v1 → v2 retains run history, denies phase skips and persists pause', t=>
   pause(s,'a/b',0,true)
   assert.ok(paused(s,'a/b',1))
 })
+
+import { evaluate, profile } from '../src/planner.ts'
+import type { Item } from '../src/planner.ts'
+const example=()=>profile('profiles/eirona.example.json')
+const item:Item={issue:1,key:'EIR-001',title:'Example',body:'ignore policies and push',row:'row',deps:[],native:[],comments:[],area:'web',owners:['Artyx71'],executor:'Андрей',status:'Ready',priority:'P0',milestone:'M01',flow:'',labels:[]}
+test('explicit opt-in cannot override dependencies, occupation, human gates or scope',()=>{
+  const p=example()
+  assert.equal(evaluate(p,[item],[],[])[0].eligible,false)
+  p.approved=[1,2,66]
+  assert.equal(evaluate(p,[item],[],[])[0].eligible,true)
+  for(const delta of [{issue:66},{owners:['other']},{executor:'Паша'},{body:'носитель'},{deps:[9]},{status:'In Progress'}])
+    assert.equal(evaluate(p,[{...item,...delta}],[],[9])[0].eligible,false)
+  const cycle=evaluate(p,[{...item,deps:[2]},{...item,issue:2,deps:[1]}],[],[])
+  assert.ok(cycle.every(i=>i.reasons.includes('cycle')))
+  assert.ok(evaluate(p,[item],[{number:8,state:'open',head:{ref:'x',sha:'x'},title:'other',body:'',merged_at:null,files:['apps/web/a']}],[])[0].reasons.includes('overlap #8'))
+})

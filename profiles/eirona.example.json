@@ -1,0 +1,18 @@
+{
+  "repository":"Artyx71/eirona","localPath":"../eirona-app","defaultBranch":"main",
+  "roadmap":"docs/product/ROADMAP.md","instructions":["AGENTS.md","docs/runbooks/delivery.md","docs/qa/invariants.md","apps/web/AGENTS.md","apps/api/AGENTS.md","content/AGENTS.md"],
+  "project":2,"deliveryTool":"tooling/delivery.py","branchPrefix":"feat","keyPrefix":"EIR",
+  "allowedExecutors":["Андрей"],"allowedAccounts":["Artyx71"],"allowedLabels":["bridge:ready"],
+  "approved":[],"trustedRange":[],"excluded":[66],"humanAreas":["ops","content"],
+  "humanPatterns":["физический телефон","носител","ручного допуска","Согласовать правила наград","Решение принимает","дизайнер","Отложено","подтверждения обеими","регистрации сервиса","оплат"],
+  "areas":{"web":["apps/web/"],"api":["apps/api/"],"contracts":["packages/","docs/api/"],"qa":["tests/"],"content":["content/"]},
+  "forbiddenScopes":[".github/",".githooks/","tooling/","docs/product/ROADMAP.md","AGENTS.md"],
+  "validation":[["pnpm","run","setup"],["pnpm","run","doctor"],["pnpm","test:invariants"],["pnpm","check"],["pnpm","smoke"]],
+  "visual":[["pnpm","test:live"],["pnpm","test:stories"],["pnpm","test:visual"]],
+  "workflow":"CI","requiredChecks":["bootstrap"],"commit":"hooks","adapter":"registered-slot",
+  "transport":{"provider":"rclone","root":"drive:EIRONA-Automation","trusted":false},
+  "resources":{"activeDevelopmentJobs":1,"lightweightReviewJobs":1,"heavyBuildJobs":1,"postgresSuites":1,"visualSuites":1,"maxOpenPullRequests":3,"minRamMiB":3072,"minDiskMiB":5120},
+  "budget":{"maxExternalReworkIterations":3,"maxInternalReworkIterations":3,"maxCalls":40,"reserve":20,"requireKnownWeekly":true,"maxAttempts":24,"timeoutMs":900000},
+  "policy":{"autoMerge":false,"autoDeploy":false,"allowProductionWrites":false,"allowPublication":false,"allowRoadmapMutation":false,"allowPermissionChanges":false,"allowHumanApprovalImpersonation":false},
+  "notifications":"dashboard"
+}
