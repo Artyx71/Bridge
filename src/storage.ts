@@ -25,7 +25,14 @@ export class Store {
         CREATE INDEX events_run_id ON events (run_id,id);
         PRAGMA user_version=1;
       `)
-      else if (row?.user_version !== 1) throw new Error('Версия SQLite не поддерживается')
+      if (row?.user_version === 0 || row?.user_version === 1) this.db.exec(`
+        CREATE TABLE delivery (repo TEXT, issue INTEGER, payload TEXT NOT NULL, PRIMARY KEY(repo,issue));
+        CREATE TABLE delivery_log (id INTEGER PRIMARY KEY, repo TEXT, issue INTEGER, at TEXT, reason TEXT, payload TEXT);
+        CREATE INDEX delivery_history ON delivery_log(repo,issue,id);
+        CREATE TABLE delivery_control (repo TEXT, issue INTEGER, paused INTEGER, PRIMARY KEY(repo,issue));
+        PRAGMA user_version=2;
+      `)
+      else if (row?.user_version !== 2) throw new Error('Версия SQLite не поддерживается')
     })
   }
   tx<T>(fn: () => T): T {
