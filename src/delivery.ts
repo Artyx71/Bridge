@@ -245,6 +245,10 @@ async function advance(s: Store, p: Profile, plan: Plan, j: Job, io: Services) {
   if (!io.verified || !p.transport.trusted) return block(s, j, 'Unverified import')
   if (hash(readFileSync(j.archive!)) !== j.checksum) return block(s, j, 'Archive checksum mismatch')
   if (j.phase === 'external_review_pending') {
+    if(s.db.prepare('select 1 from review_receipts where request=?').get(j.request!)){
+      j.response=undefined
+      return block(s,j,'Response already consumed')
+    }
     let review: Review
     try {
       const data = authenticatedReview(io.transport,p,j)
@@ -371,6 +375,7 @@ export function queue(s: Store, p: Profile, plan: Plan, publisher=github(p)) {
         const now=publisher.inspect(j)
         if((p.ciArtifact&&!now.artifact)||JSON.stringify(now.artifact)!==JSON.stringify(j.artifact)||!now.open||now.merged||!now.clear||now.number!==j.pr||now.branch!==j.branch||now.head!==j.head||now.base!==j.base||
           now.ci!=='success'||!now.runId||now.runId!==j.ci||JSON.stringify(now.details)!==JSON.stringify(j.ciDetails))return false
+        if(!s.db.prepare('select 1 from review_receipts where request=? and repo=? and issue=? and reviewer=?').get(j.request!,j.repository,j.issue,j.reviewerId!))return false
         const review=authenticatedReview(transport(p),p,j)
         return review?.verdict==='APPROVE'&&JSON.stringify(review)===JSON.stringify(j.response)&&hash(readFileSync(j.archive!))===j.checksum
       } catch {
